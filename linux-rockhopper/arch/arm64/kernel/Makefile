@@ -25,6 +25,7 @@ OBJCOPYFLAGS := --prefix-symbols=__efistub_
 $(obj)/%.stub.o: $(obj)/%.o FORCE
 	$(call if_changed,objcopy)
 
+arm64-obj-$(CONFIG_COMPAT)		+= time64_compat.o
 arm64-obj-$(CONFIG_COMPAT)		+= sys32.o signal32.o sys_compat.o 	\
 					   entry32.o		\
 					   ../../arm/kernel/opcodes.o
