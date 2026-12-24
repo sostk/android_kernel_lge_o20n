@@ -32,18 +32,24 @@ static struct task_struct *poll_task;
 static unsigned long user_seen;
 static bool user_ever;
 
-/* button number of the remote -> Linux key */
+/* button number of the remote -> Linux key. Numbers from LG's micomservice, its private key codes replaced by the usual ones */
 static const unsigned short keymap[256] = {
 	[0x00] = KEY_CHANNELUP,	[0x01] = KEY_CHANNELDOWN,
 	[0x02] = KEY_VOLUMEUP,	[0x03] = KEY_VOLUMEDOWN,
 	[0x06] = KEY_RIGHT,	[0x07] = KEY_LEFT,
 	[0x08] = KEY_POWER,	[0x09] = KEY_MUTE,
+	[0x0b] = KEY_VIDEO_NEXT,	/* input */
 	[0x0f] = KEY_TV,
 	[0x10] = KEY_0, [0x11] = KEY_1, [0x12] = KEY_2, [0x13] = KEY_3, [0x14] = KEY_4,
 	[0x15] = KEY_5, [0x16] = KEY_6, [0x17] = KEY_7, [0x18] = KEY_8, [0x19] = KEY_9,
+	[0x1a] = KEY_LAST,	/* last channel */
+	[0x1e] = KEY_FAVORITES,
 	[0x28] = KEY_BACK,
+	[0x39] = KEY_SUBTITLE,
 	[0x40] = KEY_UP,	[0x41] = KEY_DOWN,
-	[0x43] = KEY_MENU,	[0x44] = KEY_SELECT,
+	[0x43] = KEY_MENU,	/* settings */
+	[0x44] = KEY_SELECT,	/* OK */
+	[0x45] = KEY_CONTEXT_MENU,	/* Q.Menu */
 	[0x5b] = KEY_BACK,	/* exit */
 	[0x61] = KEY_BLUE,	[0x63] = KEY_YELLOW,
 	[0x71] = KEY_GREEN,	[0x72] = KEY_RED,
