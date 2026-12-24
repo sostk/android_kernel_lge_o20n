@@ -303,6 +303,7 @@ enum zone_type {
 #endif
 	ZONE_MOVABLE,
 #ifdef CONFIG_CMA
+#  define is_cma_pageblock(page) (get_pageblock_migratetype(page) == MIGRATE_CMA)
 	ZONE_CMA_LOWMEM,
 #ifdef CONFIG_HIGHMEM
 	ZONE_CMA_HIGHMEM,
@@ -573,6 +574,7 @@ static inline bool zone_is_empty(struct zone *zone)
  */
 #define MAX_ZONELISTS 2
 #else
+#  define is_cma_pageblock(page) false
 #define MAX_ZONELISTS 1
 #endif
 

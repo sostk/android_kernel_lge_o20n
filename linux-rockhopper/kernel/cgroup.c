@@ -60,6 +60,14 @@
 #include <linux/cpuset.h>
 #include <linux/atomic.h>
 #include <linux/psi.h>
+#include <linux/poll.h>
+#include <linux/proc_ns.h>
+#include <linux/nsproxy.h>
+#include <linux/file.h>
+#include <net/sock.h>
+
+#define CREATE_TRACE_POINTS
+#include <trace/events/cgroup.h>
 
 /*
  * pidlists linger the following amount before being destroyed.  The goal

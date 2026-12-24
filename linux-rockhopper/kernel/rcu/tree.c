@@ -57,7 +57,6 @@
 #include <linux/trace_events.h>
 #include <linux/suspend.h>
 
-#include <soc/qcom/watchdog.h>
 
 #include "tree.h"
 #include "rcu.h"
@@ -1310,7 +1309,6 @@ static void print_other_cpu_stall(struct rcu_state *rsp, unsigned long gpnum)
 
 #ifdef CONFIG_RCU_STALL_WATCHDOG_BITE
 	/* Induce watchdog bite */
-	msm_trigger_wdog_bite();
 #endif
 
 	force_quiescent_state(rsp);  /* Kick them all. */
@@ -1350,7 +1348,6 @@ static void print_cpu_stall(struct rcu_state *rsp)
 
 #ifdef CONFIG_RCU_STALL_WATCHDOG_BITE
 	/* Induce non secure watchdog bite to collect context */
-	msm_trigger_wdog_bite();
 #endif
 
 	/*

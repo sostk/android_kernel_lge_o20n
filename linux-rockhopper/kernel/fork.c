@@ -61,7 +61,6 @@
 #include <linux/tsacct_kern.h>
 #include <linux/cn_proc.h>
 #include <linux/freezer.h>
-#include <linux/kaiser.h>
 #include <linux/delayacct.h>
 #include <linux/taskstats_kern.h>
 #include <linux/random.h>
@@ -182,8 +181,8 @@ static unsigned long *alloc_thread_stack_node(struct task_struct *tsk,
 
 static inline void free_thread_stack(unsigned long *stack)
 {
-	kasan_stack_free(ti, PAGE_SIZE << THREAD_SIZE_ORDER);
-	free_kmem_pages((unsigned long)ti, THREAD_SIZE_ORDER);
+	kasan_stack_free(stack, PAGE_SIZE << THREAD_SIZE_ORDER);
+	free_kmem_pages((unsigned long)stack, THREAD_SIZE_ORDER);
 }
 # else
 static struct kmem_cache *thread_stack_cache;
@@ -368,9 +367,6 @@ static struct task_struct *dup_task_struct(struct task_struct *orig, int node)
 
 	tsk->stack = stack;
 
-	err = kaiser_map_thread_stack(tsk->stack);
-	if (err)
-		goto free_stack;
 #ifdef CONFIG_SECCOMP
 	/*
 	 * We must handle setting up seccomp filters once we're under
