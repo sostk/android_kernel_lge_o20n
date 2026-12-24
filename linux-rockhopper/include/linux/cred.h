@@ -311,6 +311,9 @@ static inline void put_cred(const struct cred *_cred)
 {
 	struct cred *cred = (struct cred *) _cred;
 
+	if (!cred)
+		return;
+
 	validate_creds(cred);
 #ifdef CONFIG_EKP_CRED_PROTECTION
 	if (atomic_dec_and_test((cred)->usage))
