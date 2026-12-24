@@ -1,0 +1,116 @@
+From 527abeea97c3465ab52347c0ea06671195e9a1fe Mon Sep 17 00:00:00 2001
+From: sostk
+Date: Thu, 24 Dec 2026 15:39:18 +1100
+Subject: [PATCH] Accept kbase 11.0 (r9p0), the driver of LG's 2021 OLED TVs
+
+---
+ src/kbase/context.c |  8 +++++++-
+ src/kbase/kbase.h   |  2 +-
+ src/kbase/mem.c     | 15 +++++++++++++++
+ src/kbase/uapi_jm.h | 14 +++++++++++---
+ 4 files changed, 34 insertions(+), 5 deletions(-)
+
+diff --git a/src/kbase/context.c b/src/kbase/context.c
+index dc6ef20..70868bb 100644
+--- a/src/kbase/context.c
++++ b/src/kbase/context.c
+@@ -74,7 +74,7 @@ open_device(struct mali_kbase *kb, const char *path)
+  * answers with another version, or a failure other than EPERM, is refused
+  * at once, as before there was a job-manager path, so a CSF device sees
+  * exactly the ioctls it always did. On the job-manager side we accept
+- * 11.7 (KB_JM_UK_MIN_MINOR) to 11.36 back. The kernel answers
++ * 11.0 (KB_JM_UK_MIN_MINOR) to 11.36 back. The kernel answers
+  * min(ours, its own) for a matching major, so there is no upper bound to
+  * check; what differs below 11.22 (the atom size, MEM_JIT_INIT's struct)
+  * is chosen by the minor (see uapi_jm.h). The r20p0 kernel (11.17)
+@@ -320,6 +320,12 @@ jit_init(struct mali_kbase *kb)
+     * tiler-heap ring instead of using JIT memory, so JIT memory itself is
+     * unused there too. The T820 blob's trim level is 0, not the CSF side's
+     * 5. */
++   if (kb->frontend == MALI_KBASE_FRONTEND_JM && kb->uk_minor < KB_JM_UK_JIT_11_5_MINOR) {
++      /* Before 11.5 the request is another one again. Nothing here needs
++       * the zone, so go on without it, as for ENOMEM below. */
++      kb->jm_no_jit = true;
++      return MALI_KBASE_SUCCESS;
++   }
+    struct kb_ioctl_mem_jit_init ji = {
+       .va_pages = KB_JIT_VA_PAGES,
+       .max_allocations = KB_JIT_MAX_ALLOCATIONS,
+diff --git a/src/kbase/kbase.h b/src/kbase/kbase.h
+index c446ab8..209526b 100644
+--- a/src/kbase/kbase.h
++++ b/src/kbase/kbase.h
+@@ -255,7 +255,7 @@ struct mali_kbase {
+    const struct mali_kbase_backend *backend;
+    int fd;
+    enum mali_kbase_frontend frontend;
+-   uint16_t uk_major, uk_minor;  /* negotiated: 1.18 to 1.20 on CSF, 11.7 to 11.36 on JM */
++   uint16_t uk_major, uk_minor;  /* negotiated: 1.18 to 1.20 on CSF, 11.0 to 11.36 on JM */
+    struct mali_kbase_gpu_props props;
+    struct mali_kbase_glb_iface glb;          /* CSF only; zero on JM */
+    /* The GPU's user register page, mapped read-only. CSF only; NULL on JM. */
+diff --git a/src/kbase/mem.c b/src/kbase/mem.c
+index 7662566..170d483 100644
+--- a/src/kbase/mem.c
++++ b/src/kbase/mem.c
+@@ -209,6 +209,14 @@ jm_alloc(struct mali_kbase *kb, const struct mali_kbase_alloc_info *info, uint64
+       return MALI_KBASE_ERROR_INVALID_ARGUMENT;
+    }
+ 
++   /* Before 11.1 the kernel refuses this bit. The region still commits and
++    * grows by the extension, only its alignment is not promised. */
++   if (kb->uk_minor < KB_JM_UK_ALIGN_TOP_MINOR) {
++      if ((flags & KB_MEM_TILER_ALIGN_TOP) && !(flags & KB_MEM_GROW_ON_GPF))
++         extension = 0;
++      flags &= ~KB_MEM_TILER_ALIGN_TOP;
++   }
++
+    /* Before 11.11 bit 6 is a reserved bit the kernel takes and ignores:
+     * keep the allocation inside one 4 GiB window by checking where it
+     * landed, below. */
+@@ -560,6 +568,13 @@ mali_kbase_import_dmabuf(struct mali_kbase *kb, int fd, uint64_t flags,
+    if (flags & ~KB_MEM_FLAGS_INPUT_MASK)
+       return MALI_KBASE_ERROR_INVALID_ARGUMENT;
+ 
++   if (sticky_map && kb->frontend == MALI_KBASE_FRONTEND_JM &&
++       kb->uk_minor < KB_JM_UK_STICKY_MINOR) {
++      KB_LOG(kb, "import: UK %u.%u has no sticky mappings (11.3 has), so the GPU could "
++                 "not use the buffer", kb->uk_major, kb->uk_minor);
++      return MALI_KBASE_ERROR_INCOMPATIBLE_KERNEL;
++   }
++
+    /* phandle is a pointer to the fd, not the fd. */
+    int handle = fd;
+    union kb_ioctl_mem_import im;
+diff --git a/src/kbase/uapi_jm.h b/src/kbase/uapi_jm.h
+index e63e664..b78c1c2 100644
+--- a/src/kbase/uapi_jm.h
++++ b/src/kbase/uapi_jm.h
+@@ -41,8 +41,13 @@
+  * so a kernel at or above 11.36 shows up as 11.36 and an older one as its
+  * own minor. Proposing less would buy nothing on a newer kernel.
+  *
+- * KB_JM_UK_MIN_MINOR is the oldest minor we accept back: 11.7 (DDK r12p0,
+- * the Rockchip RK3326 4.4 BSP kernel that AmberELEC, dArkOS, Knulli and muOS
++ * KB_JM_UK_MIN_MINOR is the oldest minor we accept back: 11.0 (DDK r9p0, the
++ * kernel of LG's 2021 OLED TVs, checked against its source). Below 11.5 we
++ * leave out the JIT zone, which this driver does not use; below 11.3 a
++ * dma-buf import that needs a sticky mapping is refused; below 11.1 the
++ * tiler heap goes without BASE_MEM_TILER_ALIGN_TOP, which v7 does not need
++ * (its Top is the end of the region). Next up is 11.7 (DDK r12p0, the
++ * Rockchip RK3326 4.4 BSP kernel that AmberELEC, dArkOS, Knulli and muOS
+  * ship). 11.5 is the first with this MEM_JIT_INIT struct, 11.3 the first
+  * with sticky resources. What differs on the way up, and what the minor
+  * picks:
+@@ -78,7 +83,10 @@
+  * and is found by the probe in mali_kbase_create, not by this check. */
+ #define KB_JM_UK_VERSION_MAJOR 11
+ #define KB_JM_UK_VERSION_MINOR 36
+-#define KB_JM_UK_MIN_MINOR     7
++#define KB_JM_UK_MIN_MINOR     0
++#define KB_JM_UK_JIT_11_5_MINOR 5 /* MEM_JIT_INIT with max_allocations */
++#define KB_JM_UK_STICKY_MINOR  3 /* STICKY_RESOURCE_MAP and _UNMAP */
++#define KB_JM_UK_ALIGN_TOP_MINOR 1 /* BASE_MEM_TILER_ALIGN_TOP */
+ #define KB_JM_UK_ATOM_V3_MINOR 22 /* base_jd_atom (with seq_nr) accepted */
+ #define KB_JM_UK_JIT_PHYS_MINOR 20 /* MEM_JIT_INIT has phys_pages */
+ #define KB_JM_UK_ATOM_RP_MINOR 19 /* base_jd_atom_v2 has renderpass_id */
