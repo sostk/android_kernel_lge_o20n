@@ -682,9 +682,10 @@ static int lg115x_cap_open (struct snd_pcm_substream *substream)
 
     /* Open a Audio Master Device and Initialize audio dsp firmware and hardware. */
     prtd->alloc_dev_master = AUDIO_OpenMaster ();
-    if (!prtd->alloc_dev_master)
+    if (IS_ERR_OR_NULL (prtd->alloc_dev_master))
     {
         error ("AUDIO_OpenMaster is failed.\n");
+        kfree (prtd);
         return -EIO;
     }
 

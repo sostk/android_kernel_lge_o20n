@@ -516,7 +516,13 @@ AUD_DEV_INFO_T *AUDIO_OpenMaster (void)
 
         /* wait firmware loading.. */
         mas_noti ("check firmware loaded..\n");
-        load_fws ();
+        ret = load_fws ();
+        if (audio_auto_load_fw && ret < 0)
+        {
+            /* nobody else brings the files, waiting would block every program that plays sound */
+            AUD_MAS_UNLOCK ();
+            return ERR_PTR (ret);
+        }
 
         ret = wait_event_interruptible (firmware_loaded_wait, !wait_firmware
             && gKdrvAudMS12Ver != LX_AUD_MS12_VERSION_NONE);

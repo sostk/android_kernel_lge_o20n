@@ -264,8 +264,9 @@ static int mc_open (struct snd_pcm_substream *substream)
         return -ENOMEM;
 
     mc->alloc_dev_master = AUDIO_OpenMaster ();
-    if (!mc->alloc_dev_master)
+    if (IS_ERR_OR_NULL (mc->alloc_dev_master))
     {
+        kfree (mc);
         error ("AUDIO_OpenMaster is failed.\n");
         return -EIO;
     }
