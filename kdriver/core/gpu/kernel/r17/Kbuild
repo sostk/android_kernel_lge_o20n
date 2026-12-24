@@ -23,7 +23,11 @@ export MALI_KERNEL_TEST_API=0
 export CONFIG_MALI_KUTF=n
 export CONFIG_MALI_MIDGARD=$(link_type)
 export CONFIG_MALI_NO_MALI_DEFAULT_GPU=tGOx
+ifeq ($(PLATFORM_CHIP_NAME),o20)
+export CONFIG_MALI_PLATFORM_NAME=lg1212
+else
 export CONFIG_MALI_PLATFORM_NAME=lg1811
+endif
 
 
 # vim: set filetype=make:
