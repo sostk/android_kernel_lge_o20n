@@ -42,10 +42,7 @@ bool ll_mmc_ready(void)
 
 s32 ll_mmc_write(u8 *buffer, u64 address, u32 size)
 {
-	if (mmc_ops->ll_mmc_write)
-		return mmc_ops->ll_mmc_write(buffer, address, size);
-
-	return -EINVAL;
+	return -EROFS;	/* flash protection: this crash log writer goes around the mmc core */
 }
 
 s32 ll_mmc_read(u8 *buffer, u64 address, u32 size)

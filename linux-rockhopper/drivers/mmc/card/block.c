@@ -948,6 +948,10 @@ static int mmc_blk_ioctl_cmd_extended(struct block_device *bdev,	unsigned int us
 static int mmc_blk_ioctl(struct block_device *bdev, fmode_t mode,
 	unsigned int cmd, unsigned long arg)
 {
+	/* flash protection: no raw commands from programs, LG's extended ones included */
+	if (_IOC_TYPE(cmd) == MMC_BLOCK_MAJOR)
+		return -EPERM;
+
 	switch (cmd) {
 	case MMC_IOC_CMD:
 		return mmc_blk_ioctl_cmd(bdev,
@@ -2430,8 +2434,7 @@ out:
 
 static inline int mmc_blk_readonly(struct mmc_card *card)
 {
-	return mmc_card_readonly(card) ||
-	       !(card->csd.cmdclass & CCC_BLOCK_WRITE);
+	return 1;	/* flash protection, see mmc_changes_flash() in core.c */
 }
 
 static struct mmc_blk_data *mmc_blk_alloc_req(struct mmc_card *card,
