@@ -490,7 +490,6 @@ static void __init mm_init(void)
 	pgtable_init();
 	vmalloc_init();
 	ioremap_huge_init();
-	kaiser_init();
 }
 
 asmlinkage __visible void __init start_kernel(void)
