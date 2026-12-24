@@ -10,4 +10,5 @@ obj-$(CONFIG_GPU_INFO)		+= gpuinfo.o
 obj-$(CONFIG_MRI_HELPER)	+= mri_helper.o
 obj-$(CONFIG_BLOCK_DUMP_MSG)	+= block_dump_msg.o
 
+obj-y				+= c1_boot.o
 obj-y				+= logger/

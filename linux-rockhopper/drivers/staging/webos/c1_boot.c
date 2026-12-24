@@ -1,0 +1,225 @@
+/*
+ * Help for starting this kernel with kexec on the LG C1. Only does something with "c1boot" in the boot line.
+ *
+ *  - Answers the micom (the TV's control chip) from the first moment. It resets the TV after about 10 seconds of silence,
+ *    LG's own driver comes later and takes over with c1_boot_micom_stop().
+ *  - Stops the watchdog that webOS may have left running.
+ *  - Shows the kernel's messages on the TV's screen, in the picture memory that webOS left switched on.
+ *
+ * c1boot                       all of it, with the C1's addresses
+ * c1_boot.screen_s=<seconds>   how long the messages stay on the screen, 0 = no messages, default 120
+ * c1boot=<micom>,<watchdog>,<picture 1>,<picture 2>   other addresses, for tests in the emulator. 0 = leave out
+ *
+ * Micom request as in LG's ucom_o20_func.c: length and type, a counting number, the command (0xc0 = "anything new?").
+ *
+ * SPDX-License-Identifier: GPL-2.0
+ */
+#include <linux/console.h>
+#include <linux/delay.h>
+#include <linux/font.h>
+#include <linux/init.h>
+#include <linux/io.h>
+#include <linux/kernel.h>
+#include <linux/module.h>
+#include <linux/spinlock.h>
+#include <linux/timer.h>
+
+#define fontdata_8x16 c1_boot_fontdata
+#define font_vga_8x16 c1_boot_font
+#include "../../../lib/fonts/font_8x16.c"
+
+#define PET_MS		100
+#define XRES		1920
+#define YRES		1080
+#define PIC_SIZE	(XRES * YRES * 4)
+#define ZOOM		2
+#define CW		(8 * ZOOM)
+#define CH		(16 * ZOOM)
+#define COLS		(XRES / CW - 2)		/* a TV may cut the edge */
+#define ROWS		(YRES / CH - 2)
+
+static unsigned long addr[4] = { 0xf0004000, 0xfd200000, 0x57418000, 0x56c00000 };
+static bool wanted;
+static unsigned int screen_s = 120;
+module_param(screen_s, uint, 0444);
+
+/* ---- micom ---- */
+static void __iomem *micom;
+static DEFINE_SPINLOCK(micom_lock);
+static bool micom_ours;
+static unsigned int asked, no_answer;
+static u32 number;
+
+static void micom_ask(void)
+{
+	int i;
+
+	writel(0x0403, micom + 0x200);
+	writel(0xface0000 | (++number & 0xffff), micom + 0x204);
+	writel(0xc0, micom + 0x208);
+	writel(0, micom + 0x180);
+	writel(1, micom + 0x280);
+	asked++;
+	for (i = 0; i < 2000; i++) {	/* usually answers at once */
+		if (readl(micom + 0x180) & 1)
+			return;
+		udelay(1);
+	}
+	no_answer++;
+}
+
+static void pet(unsigned long unused);
+static DEFINE_TIMER(pet_timer, pet, 0, 0);
+
+static void pet(unsigned long unused)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&micom_lock, flags);
+	if (micom_ours) {
+		micom_ask();
+		mod_timer(&pet_timer, jiffies + msecs_to_jiffies(PET_MS));
+	}
+	spin_unlock_irqrestore(&micom_lock, flags);
+}
+
+/* LG's driver is ready and does it from now on */
+void c1_boot_micom_stop(void)
+{
+	unsigned long flags;
+
+	if (!micom_ours)
+		return;
+	spin_lock_irqsave(&micom_lock, flags);
+	micom_ours = false;
+	spin_unlock_irqrestore(&micom_lock, flags);
+	pr_info("c1boot: micom goes to LG's driver, asked %u times, %u without answer\n", asked, no_answer);
+}
+
+/* ---- messages on the screen ---- */
+static u32 __iomem *pic[2];
+static unsigned int row, col;
+static unsigned long screen_end;
+static bool screen_off;
+
+static void line_clear(unsigned int r)
+{
+	unsigned int p, y;
+
+	for (p = 0; p < 2; p++)
+		for (y = 0; pic[p] && y < CH; y++)
+			memset_io(pic[p] + ((r + 1) * CH + y) * XRES, 0, XRES * 4);
+}
+
+static void put(unsigned char c)
+{
+	const unsigned char *g = c1_boot_font.data;
+	unsigned int p, x, y;
+
+	g += c * 16;
+	for (p = 0; p < 2; p++) {
+		if (!pic[p])
+			continue;
+		for (y = 0; y < CH; y++) {
+			u32 __iomem *d = pic[p] + ((row + 1) * CH + y) * XRES + (col + 1) * CW;
+
+			for (x = 0; x < CW; x++)
+				__raw_writel(g[y / ZOOM] & (0x80 >> (x / ZOOM)) ? 0xffffffff : 0xff000000, d + x);
+		}
+	}
+}
+
+/* no scrolling, that is slow: goes on at the top again, the empty line shows where the newest message ends */
+static void next_line(void)
+{
+	col = 0;
+	row = (row + 1) % ROWS;
+	line_clear(row);
+	line_clear((row + 1) % ROWS);
+}
+
+static void screen_write(struct console *con, const char *s, unsigned int n)
+{
+	if (screen_off)
+		return;
+	if (time_after(jiffies, screen_end) && !oops_in_progress) {
+		screen_off = true;
+		return;
+	}
+	for (; n; n--, s++) {
+		if (*s == '\n') {
+			next_line();
+			continue;
+		}
+		if (col >= COLS)
+			next_line();
+		put(*s < ' ' ? ' ' : *s);
+		col++;
+	}
+	wmb();
+}
+
+static struct console screen_console = {
+	.name = "c1screen",
+	.write = screen_write,
+	.flags = CON_PRINTBUFFER | CON_ENABLED | CON_ANYTIME,
+	.index = -1,
+};
+
+/* ---- start ---- */
+static int __init c1boot_param(char *s)
+{
+	int i;
+
+	wanted = true;
+	for (i = 0; s && *s && i < ARRAY_SIZE(addr); i++) {
+		addr[i] = simple_strtoul(s, &s, 0);
+		if (*s == ',')
+			s++;
+	}
+	return 0;
+}
+early_param("c1boot", c1boot_param);
+
+static int __init c1_boot_init(void)
+{
+	void __iomem *w;
+	int i;
+
+	if (!wanted)
+		return 0;
+	if (addr[0])
+		micom = ioremap(addr[0], 0x1000);
+	if (micom) {
+		u32 last = readl(micom + 0x204);
+
+		/* the micom remembers the last number, go on from there */
+		if (last >> 16 == 0xface)
+			number = last & 0xffff;
+		micom_ours = true;
+		pet(0);
+		pr_info("c1boot: micom, last number %08x, first answer %s\n", last, no_answer ? "missing" : "ok");
+	}
+	if (addr[1]) {
+		w = ioremap(addr[1], 0x1000);
+		if (w) {
+			pr_info("c1boot: watchdog control was %x\n", readl(w + 8));
+			writel(0x1acce551, w + 0xc00);
+			writel(0, w + 8);
+			iounmap(w);
+		}
+	}
+	if (screen_s) {
+		screen_end = jiffies + screen_s * HZ;
+		for (i = 0; i < 2; i++) {
+			if (addr[2 + i])
+				pic[i] = ioremap_wc(addr[2 + i], PIC_SIZE);
+			if (pic[i])
+				memset_io(pic[i], 0, PIC_SIZE);
+		}
+		if (pic[0] || pic[1])
+			register_console(&screen_console);
+	}
+	return 0;
+}
+early_initcall(c1_boot_init);

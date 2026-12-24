@@ -955,8 +955,11 @@ void o20_ucom_task_init(void)
 }
 #endif
 
+extern void c1_boot_micom_stop(void);	/* drivers/staging/webos/c1_boot.c */
+
 void o20_ucom_FuncInit(void)
 {
+	c1_boot_micom_stop();
 	if(ipc_disable_kdrv == NULL)
 		ipc_disable_kdrv = ioremap(0xfd30004c, 4);
 	/* enable ipc */
