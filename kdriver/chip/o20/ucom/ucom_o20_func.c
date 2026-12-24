@@ -987,6 +987,10 @@ void o20_ucom_FuncInit(void)
 	}
 	#endif
 
+	/* after kexec the micom still knows the last number, go on from there */
+	if ((readl(a2m_ipc_base + REG(1)) >> 16) == 0xface)
+		ucomkey = (readl(a2m_ipc_base + REG(1)) & 0xffff) + 1;
+
 	writel(0, m2a_irq_base );
 	writel(0, a2m_irq_base );
 

@@ -79,6 +79,7 @@ GNU General Public License for more details.
 #include <generated/uapi/linux/version.h>
 
 #include "ucom_o20_common.h"
+#include "ucom_o20_poll.h"
 
 #define UCOM_COPY_FROM_USER(d,s,l,_action) 						\
 			do {												\
@@ -255,6 +256,8 @@ int o20_ucom_ioctl_main (unsigned int cmd, unsigned long arg, struct file *file)
 			{
 			//	KDRV_UCOM_DEBUG(" DATA R cmd start cmd[%x] size[%x]  pb[%p]0[%x]\n",param.Cmd,param.bufSize,param.ubuf,param.ubuf[0]);
 
+				if (param.Cmd == CP_READ_PERIODIC_CHK)
+					o20_ucom_poll_user();
 				KDRV_UCOM_LOCK();
 				ret = ucom_o20_func->read(&param);
 				KDRV_UCOM_UNLOCK();
@@ -335,6 +338,20 @@ struct file * o20_ucom_getfp(void)
 }
 
 
+static int o20_ucom_poll_read(u8 *answer)
+{
+	LX_UCOM_PARAM_T param = { .Cmd = CP_READ_PERIODIC_CHK, .bufSize = 3 };
+	int ret;
+
+	if (get_ucom_disable_kdrv() == 1)
+		return 0;
+	param.ubuf = answer;
+	KDRV_UCOM_LOCK();
+	ret = ucom_o20_func->read(&param);
+	KDRV_UCOM_UNLOCK();
+	return ret;
+}
+
 static void o20_ucom_init(void)
 {
 	/* initialize micom control base */
@@ -346,6 +363,8 @@ static void o20_ucom_init(void)
 		ucom_o20_func = get_o20_ucom_func();
 		ucom_o20_func->init();
 		o20_ucom_inited = 1;
+		if (o20_ucom_poll_start(o20_ucom_poll_read) < 0)
+			KDRV_UCOM_ERROR("nobody will ask the micom, the TV may switch off\n");
 	}
 
 	return;
