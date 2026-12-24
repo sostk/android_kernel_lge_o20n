@@ -1,0 +1,8 @@
+CALL_LIST(ipc_vdec_open)
+CALL_LIST(ipc_vdec_close)
+CALL_LIST(ipc_vdec_ioctl)
+CALL_LIST(ipc_vo_open)
+CALL_LIST(ipc_vo_close)
+CALL_LIST(ipc_vo_ioctl)
+CALL_LIST(ipc_get_ta_vdec_info)
+CALL_LIST(ipc_get_vdec_info)

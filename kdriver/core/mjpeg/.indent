@@ -1,0 +1,15 @@
+--brace-indent0
+--case-brace-indentation0
+--case-indentation4
+--braces-after-struct-decl-line
+--line-length100
+--no-tabs
+--dont-line-up-parentheses
+--continuation-indentation4
+--honour-newlines
+--indent-level4
+--leave-preprocessor-space
+--blank-lines-after-procedures
+--dont-break-procedure-type
+-npro
+/*.c

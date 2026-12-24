@@ -1,0 +1,158 @@
+/*
+ * Copyright (c) 2017 by SIC Lab. LG Electronics Inc.
+ *
+ * This program or software including the accompanying associated documentation
+ * (“Software”) is the proprietary software of LG Electronics Inc. and or its
+ * licensors, and may only be used, duplicated, modified or distributed pursuant
+ * to the terms and conditions of a separate written license agreement between you
+ * and LG Electronics Inc. (“Authorized License”). Except as set forth in an
+ * Authorized License, LG Electronics Inc. grants no license (express or implied),
+ * rights to use, or waiver of any kind with respect to the Software, and LG
+ * Electronics Inc. expressly reserves all rights in and to the Software and all
+ * intellectual property therein. If you have no Authorized License, then you have
+ * no rights to use the Software in any ways, and should immediately notify LG
+ * Electronics Inc. and discontinue all use of the Software.
+ *
+ * Alternatively, this file may be used under the terms of the GNU
+ * General Public License version 2.0 as published by the Free Software
+ * Foundation and appearing in the file LICENSE.GPL included in the
+ * packaging of this file.  Please review the following information to
+ * ensure the GNU General Public License version 2.0 requirements will be
+ * met: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ */
+
+#ifndef __DSP0_MEMORY_H__
+#define __DSP0_MEMORY_H__
+
+#define MEM_DEFAULT_ACCESS_SIZE                 256
+#define MEM_DEFAULT_MAX_ACCESS_SIZE             0x6000
+
+#define MEM_MAP_SAI_IN_BUF_SIZE                 0x8000
+#define MEM_MAP_SAI_IN_MIN_ACCESS_SIZE          MEM_DEFAULT_ACCESS_SIZE
+#define MEM_MAP_SAI_IN_MAX_ACCESS_SIZE          0X1000
+#define MEM_MAP_SAI_IN_AU_CNT                   ((MEM_MAP_SAI_IN_BUF_SIZE/MEM_MAP_SAI_IN_MIN_ACCESS_SIZE) + 2)
+
+#define MEM_MAP_SAI_IN_BUF_SIZE_2X              0x10000
+#define MEM_MAP_SAI_IN_MIN_ACCESS_SIZE_2X       MEM_DEFAULT_ACCESS_SIZE
+#define MEM_MAP_SAI_IN_MAX_ACCESS_SIZE_2X       0X2000
+#define MEM_MAP_SAI_IN_AU_CNT_2X                ((MEM_MAP_SAI_IN_BUF_SIZE_2X/MEM_MAP_SAI_IN_MIN_ACCESS_SIZE_2X) + 2)
+
+#define MEM_MAP_SAI_IN_BUF_SIZE_3X              0x18000
+#define MEM_MAP_SAI_IN_MIN_ACCESS_SIZE_3X       MEM_DEFAULT_ACCESS_SIZE
+#define MEM_MAP_SAI_IN_MAX_ACCESS_SIZE_3X       0X3000
+#define MEM_MAP_SAI_IN_AU_CNT_3X                ((MEM_MAP_SAI_IN_BUF_SIZE_3X/MEM_MAP_SAI_IN_MIN_ACCESS_SIZE_3X) + 2)
+
+#define MEM_MAP_SAI_IN_BUF_SIZE_4X              0x20000
+#define MEM_MAP_SAI_IN_MIN_ACCESS_SIZE_4X       MEM_DEFAULT_ACCESS_SIZE
+#define MEM_MAP_SAI_IN_MAX_ACCESS_SIZE_4X       0X4000
+#define MEM_MAP_SAI_IN_AU_CNT_4X                ((MEM_MAP_SAI_IN_BUF_SIZE_4X/MEM_MAP_SAI_IN_MIN_ACCESS_SIZE_4X) + 2)
+
+#define MEM_MAP_SAI_OUT_BUF_SIZE                0x10000
+#define MEM_MAP_SAI_OUT_MIN_ACCESS_SIZE         MEM_DEFAULT_ACCESS_SIZE
+#define MEM_MAP_SAI_OUT_MAX_ACCESS_SIZE         MEM_DEFAULT_MAX_ACCESS_SIZE
+#define MEM_MAP_SAI_OUT_AU_CNT                  ((MEM_MAP_SAI_OUT_BUF_SIZE/MEM_MAP_SAI_OUT_MIN_ACCESS_SIZE) + 2)
+
+#define MEM_MAP_SAI_OUT_BUF_SIZE_2X             0x20000
+#define MEM_MAP_SAI_OUT_MIN_ACCESS_SIZE_2X      MEM_DEFAULT_ACCESS_SIZE
+#define MEM_MAP_SAI_OUT_MAX_ACCESS_SIZE_2X      MEM_DEFAULT_MAX_ACCESS_SIZE
+#define MEM_MAP_SAI_OUT_AU_CNT_2X               ((MEM_MAP_SAI_OUT_BUF_SIZE_2X/MEM_MAP_SAI_OUT_MIN_ACCESS_SIZE_2X) + 2)
+
+#define MEM_MAP_HDMI_IN_BUF_SIZE                0x20000
+#define MEM_MAP_HDMI_IN_MIN_ACCESS_SIZE         MEM_DEFAULT_ACCESS_SIZE
+#define MEM_MAP_HDMI_IN_MAX_ACCESS_SIZE         0X1000
+#define MEM_MAP_HDMI_IN_AU_CNT                  ((MEM_MAP_SAI_IN_BUF_SIZE/MEM_MAP_SAI_IN_MIN_ACCESS_SIZE) + 2)
+
+#define MEM_MAP_HDMI_OUT_BUF_SIZE               0x60000
+#define MEM_MAP_HDMI_OUT_MIN_ACCESS_SIZE        MEM_DEFAULT_ACCESS_SIZE
+#define MEM_MAP_HDMI_OUT_MAX_ACCESS_SIZE        0x10000
+#define MEM_MAP_HDMI_OUT_AU_CNT                 ((MEM_MAP_HDMI_OUT_BUF_SIZE/MEM_MAP_HDMI_OUT_MIN_ACCESS_SIZE) + 2)
+
+#define MEM_MAP_AAD_IN_BUF_SIZE                 0x20000
+#define MEM_MAP_AAD_IN_MIN_ACCESS_SIZE          MEM_DEFAULT_ACCESS_SIZE
+#define MEM_MAP_AAD_IN_MAX_ACCESS_SIZE          0X4000
+#define MEM_MAP_AAD_IN_AU_CNT                   ((MEM_MAP_AAD_IN_BUF_SIZE/MEM_MAP_AAD_IN_MIN_ACCESS_SIZE) + 2)
+
+#define MEM_MAP_AAD_OUT_BUF_SIZE                0x10000
+#define MEM_MAP_AAD_OUT_MIN_ACCESS_SIZE         MEM_DEFAULT_ACCESS_SIZE
+#define MEM_MAP_AAD_OUT_MAX_ACCESS_SIZE         MEM_DEFAULT_MAX_ACCESS_SIZE
+#define MEM_MAP_AAD_OUT_AU_CNT                  ((MEM_MAP_AAD_OUT_BUF_SIZE/MEM_MAP_AAD_OUT_MIN_ACCESS_SIZE) + 2)
+
+#define MEM_MAP_TP_IN_BUF_SIZE                  0x20000
+#define MEM_MAP_TP_IN_MIN_ACCESS_SIZE           MEM_DEFAULT_ACCESS_SIZE
+#define MEM_MAP_TP_IN_MAX_ACCESS_SIZE           (MEM_DEFAULT_ACCESS_SIZE*4)
+#define MEM_MAP_TP_IN_AU_CNT                    ((MEM_MAP_TP_IN_BUF_SIZE/MEM_MAP_TP_IN_MIN_ACCESS_SIZE) + 2)
+
+#define MEM_MAP_TP_OUT_BUF_SIZE                 0x40000
+#define MEM_MAP_TP_OUT_MIN_ACCESS_SIZE          MEM_DEFAULT_ACCESS_SIZE
+#define MEM_MAP_TP_OUT_MAX_ACCESS_SIZE          MEM_DEFAULT_MAX_ACCESS_SIZE
+#define MEM_MAP_TP_OUT_AU_CNT                   ((MEM_MAP_TP_OUT_BUF_SIZE/MEM_MAP_TP_OUT_MIN_ACCESS_SIZE) + 2)
+
+#define MEM_MAP_REFORM_OUT_BUF_SIZE             0x20000
+#define MEM_MAP_REFORM_OUT_MIN_ACCESS_SIZE      MEM_DEFAULT_ACCESS_SIZE
+#define MEM_MAP_REFORM_OUT_MAX_ACCESS_SIZE      0x8000
+#define MEM_MAP_REFORM_OUT_AU_CNT               ((MEM_MAP_REFORM_OUT_BUF_SIZE/MEM_MAP_REFORM_OUT_MIN_ACCESS_SIZE) + 2)
+
+#define MEM_MAP_PCMCVT_OUT_BUF_SIZE             0x10000
+#define MEM_MAP_PCMCVT_OUT_MIN_ACCESS_SIZE      MEM_DEFAULT_ACCESS_SIZE
+#define MEM_MAP_PCMCVT_OUT_MAX_ACCESS_SIZE      MEM_DEFAULT_MAX_ACCESS_SIZE
+#define MEM_MAP_PCMCVT_OUT_AU_CNT               ((MEM_MAP_PCMCVT_OUT_BUF_SIZE/MEM_MAP_PCMCVT_OUT_MIN_ACCESS_SIZE) + 2)
+
+#define MEM_MAP_DEC_PCM_OUT_BUF_SIZE            0x40000
+#define MEM_MAP_DEC_PCM_OUT_MIN_ACCESS_SIZE     (MEM_DEFAULT_ACCESS_SIZE*2)
+#define MEM_MAP_DEC_PCM_OUT_MAX_ACCESS_SIZE     (MEM_DEFAULT_MAX_ACCESS_SIZE*2)
+#define MEM_MAP_DEC_PCM_OUT_AU_CNT              ((MEM_MAP_DEC_PCM_OUT_BUF_SIZE/MEM_MAP_DEC_PCM_OUT_MIN_ACCESS_SIZE) + 2)
+
+#if 0
+#define MEM_MAP_PCM_REN_OUT_BUF_SIZE            ((MEM_MAP_PCM_REN_OUT_MAX_ACCESS_SIZE * 2) + MEM_MAP_PCM_REN_OUT_MAX_ACCESS_SIZE + MEM_MAP_PCM_REN_OUT_MIN_ACCESS_SIZE)
+#define MEM_MAP_PCM_REN_OUT_MIN_ACCESS_SIZE     (256 * 6 * 4)
+#define MEM_MAP_PCM_REN_OUT_MAX_ACCESS_SIZE     (1536 * 8 * 4)
+#define MEM_MAP_PCM_REN_OUT_AU_CNT              ((MEM_MAP_PCM_REN_OUT_BUF_SIZE/MEM_MAP_PCM_REN_OUT_MIN_ACCESS_SIZE) + 2)
+#endif
+
+#ifdef MS12_V13
+#define MEM_MAP_256_SRC_OUT_BUF_SIZE            ((MEM_MAP_256_PCM_OUT_MAX_ACCESS_SIZE * 2) + MEM_MAP_256_PCM_OUT_MAX_ACCESS_SIZE + MEM_MAP_256_PCM_OUT_MIN_ACCESS_SIZE)
+//#elif MS12_V20
+#else
+#define MEM_MAP_256_SRC_OUT_BUF_SIZE            ((MEM_MAP_256_PCM_OUT_MAX_ACCESS_SIZE * 3) + MEM_MAP_256_PCM_OUT_MAX_ACCESS_SIZE + MEM_MAP_256_PCM_OUT_MIN_ACCESS_SIZE)
+#endif
+
+#define MEM_MAP_256_SRC_OUT_MIN_ACCESS_SIZE     MEM_DEFAULT_ACCESS_SIZE
+#define MEM_MAP_256_SRC_OUT_MAX_ACCESS_SIZE     (256 * 8 * 4)
+#define MEM_MAP_256_SRC_OUT_AU_CNT              ((MEM_MAP_256_PCM_OUT_BUF_SIZE/MEM_DEFAULT_ACCESS_SIZE) + 2)
+
+#define MEM_MAP_256_PCM_OUT_BUF_SIZE            ((MEM_MAP_256_PCM_OUT_MAX_ACCESS_SIZE * 2) + MEM_MAP_256_PCM_OUT_MAX_ACCESS_SIZE + MEM_MAP_256_PCM_OUT_MIN_ACCESS_SIZE)
+#define MEM_MAP_256_PCM_OUT_MIN_ACCESS_SIZE     MEM_DEFAULT_ACCESS_SIZE
+#define MEM_MAP_256_PCM_OUT_MAX_ACCESS_SIZE     (256 * 8 * 4)
+#define MEM_MAP_256_PCM_OUT_AU_CNT              ((MEM_MAP_256_PCM_OUT_BUF_SIZE/MEM_DEFAULT_ACCESS_SIZE) + 2)
+
+#define MEM_MAP_BEFORE_MIXER_BUF_SIZE            ((MEM_MAP_256_PCM_OUT_MAX_ACCESS_SIZE * 3) + MEM_MAP_256_PCM_OUT_MAX_ACCESS_SIZE + 4)
+#define MEM_MAP_BEFORE_MIXER_MAX_ACCESS_SIZE     (MEM_MAP_256_PCM_OUT_MAX_ACCESS_SIZE)
+#define MEM_MAP_BEFORE_MIXER_AU_CNT              (20)
+
+#define MEM_MAP_INPUTDELAY_8CH_BUF_SIZE         0x70000		//8ch, 298ms
+#define MEM_MAP_INPUTDELAY_8CH_MIN_ACCESS_SIZE  MEM_DEFAULT_ACCESS_SIZE
+#define MEM_MAP_INPUTDELAY_8CH_MAX_ACCESS_SIZE  (256 * 8 * 4)
+#define MEM_MAP_INPUTDELAY_8CH_AU_CNT           ((MEM_MAP_INPUTDELAY_8CH_BUF_SIZE/MEM_DEFAULT_ACCESS_SIZE) + 2)
+
+#define MEM_MAP_DEC_IEC_OUT_BUF_SIZE            0x10000
+#define MEM_MAP_DEC_IEC_OUT_MIN_ACCESS_SIZE     (MEM_DEFAULT_ACCESS_SIZE*6)
+#define MEM_MAP_DEC_IEC_OUT_MAX_ACCESS_SIZE     MEM_DEFAULT_MAX_ACCESS_SIZE
+#define MEM_MAP_DEC_IEC_OUT_AU_CNT              ((MEM_MAP_DEC_IEC_OUT_BUF_SIZE/MEM_MAP_DEC_IEC_OUT_MIN_ACCESS_SIZE) + 2)
+
+#define MEM_MAP_UDC_ES_OUT_BUF_SIZE             ((MEM_MAP_UDC_ES_OUT_MAX_ACCESS_SIZE * 2) + MEM_MAP_UDC_ES_OUT_MAX_ACCESS_SIZE + MEM_MAP_UDC_ES_OUT_MIN_ACCESS_SIZE)
+#define MEM_MAP_UDC_ES_OUT_MIN_ACCESS_SIZE      MEM_DEFAULT_ACCESS_SIZE
+#define MEM_MAP_UDC_ES_OUT_MAX_ACCESS_SIZE      (1536 * 4)
+#define MEM_MAP_UDC_ES_OUT_AU_CNT               ((MEM_MAP_UDC_ES_OUT_BUF_SIZE/MEM_MAP_ENC_ES_OUT_MIN_ACCESS_SIZE) + 2)
+
+#define MEM_MAP_ENC_ES_OUT_BUF_SIZE             ((MEM_MAP_ENC_ES_OUT_MAX_ACCESS_SIZE * 2) + MEM_MAP_ENC_ES_OUT_MAX_ACCESS_SIZE + MEM_MAP_ENC_ES_OUT_MIN_ACCESS_SIZE)
+#define MEM_MAP_ENC_ES_OUT_MIN_ACCESS_SIZE      MEM_DEFAULT_ACCESS_SIZE
+#define MEM_MAP_ENC_ES_OUT_MAX_ACCESS_SIZE      (1536 * 4 * 4)
+#define MEM_MAP_ENC_ES_OUT_AU_CNT               ((MEM_MAP_ENC_ES_OUT_BUF_SIZE/MEM_MAP_ENC_ES_OUT_MIN_ACCESS_SIZE) + 2)
+
+#define MEM_MAP_BYPASS_OUT_BUF_SIZE             0x40000
+#define MEM_MAP_BYPASS_OUT_MIN_ACCESS_SIZE      MEM_DEFAULT_ACCESS_SIZE
+#define MEM_MAP_BYPASS_OUT_MAX_ACCESS_SIZE      MEM_DEFAULT_MAX_ACCESS_SIZE
+#define MEM_MAP_BYPASS_OUT_AU_CNT               ((MEM_MAP_BYPASS_OUT_BUF_SIZE/MEM_MAP_BYPASS_OUT_MIN_ACCESS_SIZE) + 2)
+
+#endif // #ifndef __DSP0_MEMORY_H__
+

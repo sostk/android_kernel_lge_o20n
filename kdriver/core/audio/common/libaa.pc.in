@@ -1,0 +1,11 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+exec_prefix=${prefix}
+libdir=${exec_prefix}/lib
+includedir=${prefix}/include
+
+Name: libaa
+Description: advanced audio library of LGe SIC
+Requires: libaudcommon
+Version: 1.0.0
+Cflags: -I${includedir}/aa
+Libs: -L${libdir} -laa -ldl

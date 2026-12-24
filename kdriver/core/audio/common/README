@@ -1,0 +1,14 @@
+
+ *. license 관련 문제
+
+ 이 디렉토리의 내용은 kdriver 와 kadaptor, audio firmware package 에 모두
+포함되는 공통된 구현내용을 담고있다. kdriver 의 경우 linux kernel 에 built-in
+되므로 GPL license 로 공개되고 있는데, 이 디렉토리 또한 같은 이유 때문에 GPL
+license 로 함께 공유되어야 한다. 하지만, audio firmware, kadaptor 의 경우 공개
+대상에서 제되하여야 하므로 GPL license 를 적용할 수 없다.
+
+ 이러한 사정 때문에 이 디렉토리에 포함된 소스코드는 GPL 혹은 LGE Proprietary
+license 의 dual licensing 정책을 사용한다.
+
+  - http://clm.lge.com/issue/browse/OSC-3274
+

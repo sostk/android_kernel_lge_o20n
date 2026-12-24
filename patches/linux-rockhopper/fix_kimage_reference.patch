@@ -1,0 +1,24 @@
+From 815ec062cfaf10a49bf53ac72e4ca37655ff7260 Mon Sep 17 00:00:00 2001
+From: Herb Kuta <herb.kuta@lge.com>
+Date: Sun, 14 Apr 2013 23:37:23 -0700
+Subject: [PATCH] This patch fixes kimage tool location.
+
+This patch fixes kimage tool location.
+
+---
+ scripts/mkuboot.sh | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/scripts/mkuboot.sh b/scripts/mkuboot.sh
+index 11b3cbc..3ec5219 100755
+--- a/scripts/mkuboot.sh
++++ b/scripts/mkuboot.sh
+@@ -5,7 +5,7 @@
+ #
+ 
+ #MKIMAGE=$(type -path "${CROSS_COMPILE}mkimage")
+-MKIMAGE=scripts/mkimage
++MKIMAGE=mkimage
+ 
+ if [ -z "${MKIMAGE}" ]; then
+ 	MKIMAGE=$(type -path mkimage)

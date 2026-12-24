@@ -1,0 +1,60 @@
+From 54c419276435485f453ceee790096958714e8524 Mon Sep 17 00:00:00 2001
+From: Herb Kuta <herb.kuta@lge.com>
+Date: Sun, 14 Apr 2013 23:37:23 -0700
+Subject: [PATCH] this patch fixes lzopack and lz4pack tools locations.
+
+this patch fixes lzopack and lz4pack tools locations.
+
+Also undo part of this commit:
+ commit 0c307ec186673ec5073b802edf7a1612f20cccee
+ Merge: ba61098 9538e10
+ Author: Chanho Min <chanho.min@lge.com>
+ Date:   Thu Dec 12 13:31:22 2013 +0900
+
+    Merge git://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux
+
+because it breaks building Image.lz4 with:
+  CHK     kernel/config_data.h
+/bin/sh: 1: Syntax error: ";" unexpected
+make[3]: *** [arch/arm64/boot/Image.lz4] Error 2
+make[2]: *** [Image.lz4] Error 2
+make[1]: *** [sub-make] Error 2
+make: *** [__sub-make] Error 2
+
+---
+ scripts/Makefile.lib | 8 +++-----
+ 1 file changed, 3 insertions(+), 5 deletions(-)
+
+diff --git a/scripts/Makefile.lib b/scripts/Makefile.lib
+index 2539459..4c56806 100644
+--- a/scripts/Makefile.lib
++++ b/scripts/Makefile.lib
+@@ -335,9 +335,7 @@ cmd_lzo = (cat $(filter-out FORCE,$^) | \
+ 	(rm -f $@ ; false)
+ 
+ quiet_cmd_lz4 = LZ4     $@
+-cmd_lz4 = (cat $(filter-out FORCE,$^) | \
+-	lz4p -c1 && $(call size_append, $(filter-out FORCE,$^))) > $@ || \
+-	#lz4c -l -c1 stdin stdout && $(call size_append, $(filter-out FORCE,$^))) > $@ || \
++cmd_lz4 = (lz4pack -c1 $(filter-out FORCE,$^) stdout) > $@ || \
+ 	(rm -f $@ ; false)
+ 
+ # U-Boot mkimage
+@@ -374,7 +372,7 @@ quiet_cmd_uimage = UIMAGE  $(UIMAGE_OUT)
+ 			-n $(UIMAGE_NAME) -d $(UIMAGE_IN) $(UIMAGE_OUT)
+ 
+ ifeq ($(CONFIG_KERNEL_LG_LZO),y)
+-LZO_COMMAND=$(srctree)/scripts/lzopack
++LZO_COMMAND=lzopack
+ quiet_cmd_lzopack = LZO $@
+       cmd_lzopack = ($(LZO_COMMAND) -9 $(filter-out FORCE,$^) $@) || \
+ 			(rm -f $@ ; false)
+@@ -385,7 +383,7 @@ $(obj)/zImage: $(obj)/Image FORCE
+ endif
+ 
+ ifeq ($(CONFIG_KERNEL_LG_LZ4),y)
+-LZ4_COMMAND=$(srctree)/scripts/lz4pack
++LZ4_COMMAND=lz4pack
+ quiet_cmd_lz4pack = LZ4 $@
+       cmd_lz4pack = ($(LZ4_COMMAND) -c1 $(filter-out FORCE,$^) $@) || \
+ 			(rm -f $@ ; false)

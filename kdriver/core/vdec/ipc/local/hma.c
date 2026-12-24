@@ -1,0 +1,129 @@
+
+#include "hma_alloc.h"
+
+#include "local/hmalist.h"
+#include "ipc_util.h"
+
+#define LOG_NAME vdec_hma
+#include "log.h"
+
+int ipc_hma_alloc_vdec(unsigned int *priv, unsigned int *arg, int size)
+{
+	phys_addr_t a;
+
+	a = hma_alloc_user("vdec", arg[0], arg[1], "vdec_mcu");
+	log_info("vdec_alloc size:%d(align:%x), ret %pap\n", arg[0], arg[1], &a);
+	if (!a) {
+		log_warning("alloc failed from vdec\n");
+		return 0;
+	}
+
+	append_hmalist("vdec", a);
+
+	return (int)a;
+}
+
+int ipc_hma_alloc_dpb(unsigned int *priv, unsigned int *arg, int size)
+{
+	phys_addr_t a;
+
+	a = hma_alloc_user("vpb", arg[0], arg[1], "vdec_mcu");
+	log_info("vdec_alloc_dpb size:%d(align:%x), ret %pap\n", arg[0], arg[1],
+			 &a);
+	if (!a) {
+		log_warning("alloc failed from dpb\n");
+		return 0;
+	}
+
+	append_hmalist("vpb", a);
+
+	return (int)a;
+}
+
+int ipc_hma_alloc_pool(unsigned int *priv, unsigned int *_arg, int size)
+{
+	phys_addr_t a;
+	const char *pool, *name;
+	uint8_t *p;
+	int i;
+
+	char *arg_tmp;
+	unsigned int *arg;
+
+	/* use kernel memory for string related kernel functions */
+	arg_tmp = kmalloc(size, GFP_KERNEL);
+	if (!arg_tmp) {
+		log_warning("no mem for %d\n", size);
+		return -ENOMEM;
+	}
+	memcpy_fromio(arg_tmp, _arg, size);
+	arg = (void *)arg_tmp;
+
+	p = (uint8_t *)&arg[2];
+	pool = p;
+
+	for (i = 0; i < size && p[i]; i++)
+		;
+	i++;
+	if (i >= size) {
+		log_warning("Oops. i %d, size %d\n", i, size);
+		ipc_dump((unsigned char *)arg, size);
+		kfree(arg_tmp);
+		return 0;
+	}
+
+	name = p + i;
+
+	/* if length == 0, assign NULL */
+	if (!*pool)
+		pool = NULL;
+	if (!*name)
+		name = NULL;
+
+	a = hma_alloc_user(pool, arg[0], arg[1], name);
+	log_info("vdec_alloc_pool pool:%s, "
+			 "size:%d(align:%x), name:%s, ret %pap\n",
+			 pool, arg[0], arg[1], name, &a);
+	if (!a) {
+		kfree(arg_tmp);
+		return 0;
+	}
+
+	append_hmalist(pool, a);
+	kfree(arg_tmp);
+
+	return (int)a;
+}
+
+int ipc_hma_free_vdec(unsigned int *priv, unsigned int *arg, int size)
+{
+	log_info("vdec_free %x\n", arg[0]);
+	remove_hmalist("vdec", arg[0]);
+	hma_free("vdec", arg[0]);
+
+	return 0;
+}
+
+int ipc_hma_free_dpb(unsigned int *priv, unsigned int *arg, int size)
+{
+	log_info("vdec_free_dpb %x\n", arg[0]);
+	remove_hmalist("vpb", arg[0]);
+	hma_free("vpb", arg[0]);
+
+	return 0;
+}
+
+int ipc_hma_free_pool(unsigned int *priv, unsigned int *arg, int size)
+{
+	const char *pool;
+	uint8_t *p;
+
+	p = (uint8_t *)&arg[1];
+	pool = p;
+
+	log_info("vdec_free_pool pool:%s, %x\n", pool, arg[0]);
+	remove_hmalist(pool, arg[0]);
+	hma_free(pool, arg[0]);
+
+	return 0;
+}

@@ -1,0 +1,4 @@
+#prop:minus_review_on_indent_fail
+#prop:minus_review_on_exec
+-linux
+*.c

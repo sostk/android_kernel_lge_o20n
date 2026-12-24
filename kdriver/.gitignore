@@ -1,0 +1,12 @@
+*.o
+*.o.cmd
+*.ko
+*.ko.cmd
+*.mod.c
+*.c~
+*.h~
+.tmp_versions
+modules.order
+Module.symvers
+tags
+cscope.out

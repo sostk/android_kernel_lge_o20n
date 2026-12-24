@@ -1,0 +1,48 @@
+
+This package includes the linux kernel source code and the bsp kernel driver
+(kdriver) source code of the product software.
+
+  linux-rockhopper/     linux kernel
+  kdriver/              bsp kernel driver, built into the kernel (drivers/lg_kdriver)
+  linuxtv-ext-header/   webOS extension headers of v4l2, dvbv5 and alsa
+  patches/              patches applied to the kernel by the product build
+  configs/              kernel config fragments, make variables and config options
+                        used by the product build
+  submissions           versions (git tags and commits) of the source code
+
+
+1. Toolchain
+
+The product kernel is built with the webOS toolchain (starfish SDK, aarch64).
+The aarch64 cross toolchain of a Linux distribution can be used instead, ex.
+on Ubuntu 20.04
+
+  sudo apt install gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi bc make patch
+
+The 32-bit toolchain (arm-linux-gnueabi-) is only used for the compat vDSO and
+is optional. This kernel (linux 4.4) is old, so use an older compiler such as
+gcc 9 of Ubuntu 20.04; newer compilers can fail to build it. The binaries built
+with a different compiler may differ from the distributed ones.
+
+
+2. Build
+
+  ./build.sh
+
+or with another toolchain, ex. the starfish SDK,
+
+  ./build.sh -t aarch64-starfish-linux- -T arm-starfishmllib32-linux-gnueabi-
+
+build.sh applies the patches listed in patches/linux-rockhopper/series,
+links kdriver into linux-rockhopper/drivers/lg_kdriver and the extension
+headers into linux-rockhopper/include/uapi/linux/, configures the kernel with
+the defconfig, the options in configs/linux-rockhopper/defconfig.set and the
+config fragments configs/linux-rockhopper/*.cfg, and builds the kernel with
+the make variables in configs/linux-rockhopper/make.args.
+
+The kernel image is generated at linux-rockhopper/arch/arm64/boot/Image and
+the kernel modules are installed under target/. The kernel release string is
+linux-rockhopper/include/config/kernel.release.
+
+Image.lz4 of the product is Image compressed by the lz4pack tool of the
+webOS build, which is built only when lz4pack is found in PATH.

@@ -1,0 +1,51 @@
+/*
+	SIC LABORATORY, LG ELECTRONICS INC., SEOUL, KOREA
+	Copyright(c) 2013 by LG Electronics Inc.
+
+	This program is free software; you can redistribute it and/or
+	modify it under the terms of the GNU General Public License
+	version 2 as published by the Free Software Foundation.
+
+	This program is distributed in the hope that it will be useful,
+	but WITHOUT ANY WARRANTY; without even the implied warranty of
+	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+	GNU General Public License for more details.
+*/
+
+1. Create module header and source code files.
+	Naming : module_<mod_name>.c module_<mod_name>.h
+
+2. Copy whole code in the adec_module.c.tmpl and paste into
+  new sourec file you created.
+
+2-1. Find and replace <MOD_NAME> to your module name. It's
+  strongly recommended capitalizing the first character of
+  your module name.
+	Ex)
+	  Bypass, Sif, Pcm, Src, ...
+
+2-2. Find and replace <mod_name> to your module name in lower
+  case string.
+	Ex)
+	  bypass, sif, pcm, src, ...
+
+2-3. Find and replace <MOD_TAG> to your module tag.
+	Ex)
+	  BYPASS_MOD_TAG, PCM_MOD_TAG, ...
+
+2-4. Edit the module tag. You can find the tag definition
+  first few lines in your code.
+	Ex)
+	  static const int PCM_MOD_TAG = ADEC_TAG('P','C','M','O');
+
+2-5. Write your code. Search "TODO:" to find the place where
+  you should insert your code. Add more functions freely.
+
+3. Copy whole code in the adec_module.h.tmpl and past into
+  new header file you created.
+
+3-1. Find and replace <MOD_NAME> to your module name.
+
+3-2. Add module intializing parameters.
+
+3-3. Declare addtional module APIs.

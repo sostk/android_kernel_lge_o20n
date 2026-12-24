@@ -1,0 +1,285 @@
+/*
+ * Copyright (c) 2017 by SIC Lab. LG Electronics Inc.
+ *
+ * This program or software including the accompanying associated documentation
+ * (“Software”) is the proprietary software of LG Electronics Inc. and or its
+ * licensors, and may only be used, duplicated, modified or distributed pursuant
+ * to the terms and conditions of a separate written license agreement between you
+ * and LG Electronics Inc. (“Authorized License”). Except as set forth in an
+ * Authorized License, LG Electronics Inc. grants no license (express or implied),
+ * rights to use, or waiver of any kind with respect to the Software, and LG
+ * Electronics Inc. expressly reserves all rights in and to the Software and all
+ * intellectual property therein. If you have no Authorized License, then you have
+ * no rights to use the Software in any ways, and should immediately notify LG
+ * Electronics Inc. and discontinue all use of the Software.
+ *
+ * Alternatively, this file may be used under the terms of the GNU
+ * General Public License version 2.0 as published by the Free Software
+ * Foundation and appearing in the file LICENSE.GPL included in the
+ * packaging of this file.  Please review the following information to
+ * ensure the GNU General Public License version 2.0 requirements will be
+ * met: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ */
+
+#include "module_<mod_name>.h"
+#include "common/adec_common.h"
+#include "module/adec_module.h"
+#include "imc/adec_imc.h"
+#include "imc/adec_imc_cmd.h"
+
+//TDOO : Edit tag
+static const unsigned int <MOD_TAG> = ADEC_TAG('T','A','G',' ');
+
+typedef struct _Module<MOD_NAME>
+{
+    AdecMemStat     mem_stat;
+    //TODO : Define Member Variable
+    int         temp;
+}Module<MOD_NAME>;
+
+
+static ADEC_RESULT _<MOD_NAME>_SetBuffer(AdecModule* _module,
+                                    int _portNum,
+                                    void* _buffer)
+{
+    ADEC_ASSERT(_module != NULL,
+            return ADEC_ERR_NULL;);
+    ADEC_ASSERT(_module->module_tag.tag == <MOD_TAG>,
+            return ADEC_ERR_DATA_CORRUPTED;);
+
+    //TODO : Insert your code
+
+    return ADEC_ERR_RANGE;
+}
+
+static void* _<MOD_NAME>_GetBuffer(AdecModule *_module,
+                               int _portNum)
+{
+    ADEC_ASSERT(_module != NULL,
+            return NULL;);
+    ADEC_ASSERT(_module->module_tag.tag == <MOD_TAG>,
+            return NULL;);
+
+    //TODO : Insert your code
+
+    return NULL;
+}
+
+static ADEC_RESULT _<MOD_NAME>_Process(AdecModule *_module)
+{
+    ADEC_ASSERT(_module != NULL,
+            return ADEC_ERR_NULL;);
+
+    ADEC_ASSERT(_module->module_tag.tag == <MOD_TAG>,
+            return ADEC_ERR_DATA_CORRUPTED;);
+
+    if (_module->state != ADEC_MOD_STATE_RUNNING)
+    {
+        return ADEC_ERR_STATE;
+    }
+
+    return ADEC_ERR_NONE;
+}
+
+static ADEC_INLINE ADEC_RESULT _<MOD_NAME>Cmd_Start(AdecModule *_module)
+{
+
+    ADEC_ASSERT(_module != NULL,
+            return ADEC_ERR_NULL;);
+    ADEC_ASSERT(_module->module_tag.tag == <MOD_TAG>,
+            return ADEC_ERR_DATA_CORRUPTED;);
+    ADEC_ASSERT(_module->state != ADEC_MOD_STATE_NOT_DEF,
+            return ADEC_ERR_DATA_CORRUPTED;);
+
+    //TODO : Insert your code or modify bellow
+    if (_module->state == ADEC_MOD_STATE_RUNNING)
+    {
+        return ADEC_ERR_STATE;
+    }
+
+    _module->state = ADEC_MOD_STATE_RUNNING;
+
+    return ADEC_ERR_NONE;
+}
+
+static ADEC_INLINE ADEC_RESULT _<MOD_NAME>Cmd_Stop(AdecModule *_module)
+{
+
+    ADEC_ASSERT(_module != NULL,
+            return ADEC_ERR_NULL;);
+    ADEC_ASSERT(_module->module_tag.tag == <MOD_TAG>,
+            return ADEC_ERR_DATA_CORRUPTED;);
+    ADEC_ASSERT(_module->state != ADEC_MOD_STATE_NOT_DEF,
+            return ADEC_ERR_DATA_CORRUPTED;);
+
+    //TODO : Insert your code or modify bellow
+    if (_module->state != ADEC_MOD_STATE_RUNNING)
+    {
+        return ADEC_ERR_STATE;
+    }
+
+    _module->state = ADEC_MOD_STATE_PENDING;
+
+    return ADEC_ERR_NONE;
+}
+
+static ADEC_INLINE ADEC_RESULT _<MOD_NAME>Cmd_Flush(AdecModule *_module)
+{
+    ADEC_ASSERT(_module != NULL,
+            return ADEC_ERR_NULL;);
+    ADEC_ASSERT(_module->module_tag.tag == <MOD_TAG>,
+            return ADEC_ERR_DATA_CORRUPTED;);
+    ADEC_ASSERT(_module->state != ADEC_MOD_STATE_NOT_DEF,
+            return ADEC_ERR_DATA_CORRUPTED;);
+
+    if (_module->state != ADEC_MOD_STATE_PENDING)
+    {
+        return ADEC_ERR_STATE;
+    }
+
+    //TODO : Insert your code
+
+    return ADEC_ERR_NONE;
+}
+
+static void _<MOD_NAME>_Cmd(void *_module,
+                        int _cmd,
+                        void *_sender,
+                        void *_param,
+                        int _paramLen)
+{
+    AdecModule      *module;
+    ImcSenderInfo   *sender;
+    void            *result_param = NULL;
+    int              result_len = 0;
+    int              result = ADEC_ERR_NONE;
+
+    ADEC_ASSERT( _module != NULL && _sender != NULL, return);
+    ADEC_ASSERT( ADEC_CMD_PARAM_LEN(_cmd) == _paramLen, return);
+
+    module = (AdecModule*)_module;
+
+    ADEC_ASSERT( module->module_tag.tag == <MOD_TAG>, return);
+
+    switch (_cmd)
+    {
+    case ADEC_CMD_START:
+        result = _<MOD_NAME>Cmd_Start(module);
+        break;
+    case ADEC_CMD_STOP:
+        result = _<MOD_NAME>Cmd_Stop(module);
+        break;
+    case ADEC_CMD_FLUSH:
+        result = _<MOD_NAME>Cmd_Flush(module);
+        break;
+    default:
+        ADEC_DBG_ERR(ADEC_DBG_INDEX_IMC, "<MOD_NAME>(%d) - Unknown Command %08X\n",
+             module->module_id,
+             _cmd);
+        result = ADEC_ERR_UNKNOWN;
+    }
+
+    sender = (ImcSenderInfo*)_sender;
+
+    if (sender->requesetReponse == IMC_RESPONSE_REQUIRED)
+    {
+        ImcResponseParameter response;
+        response.target     = *sender;
+        response.sender     = module->module_id;
+        response.requestInterrupt = IMC_INTERRUPT_REQUIRED;
+        response.cmd        = _cmd;
+        response.result     = (ADEC_RESULT)result;
+        response.param      = result_param;
+        response.paramLen   = result_len;
+
+        IMC_Response(IMC_GetLocalImc(0), &response);
+    }
+}
+
+static void _<MOD_NAME>_InitInternal(AdecModule *_new_module,
+                                 void *_mem_stat,
+                                 Module<MOD_NAME>Param *_param)
+{
+    Module<MOD_NAME>    *mod_specific;
+
+    mod_specific = (Module<MOD_NAME>*)&_new_module[1];
+    _new_module->module_specific    = mod_specific;
+    _new_module->module_tag.tag     = <MOD_TAG>;
+    _new_module->module_id          = _param->module_id;
+    _new_module->set_buffer         = _<MOD_NAME>_SetBuffer;
+    _new_module->get_buffer         = _<MOD_NAME>_GetBuffer;
+    _new_module->process            = _<MOD_NAME>_Process;
+    _new_module->cmd                = _<MOD_NAME>_Cmd;
+    _new_module->module_specific    = (void*)mod_specific;
+    _new_module->state              = ADEC_MOD_STATE_READY;
+    //TODO: Modify the status member variable
+    _new_module->num_of_input       = 1;
+    _new_module->num_of_output      = 1;
+    _new_module->rate               = 0;
+
+    mod_specific->mem_stat          = _mem_stat;
+
+
+    if (_param->module_name != NULL)
+    {
+        strncpy(_new_module->module_name, _param->module_name, ADEC_CNST_MODULE_NAME_LENGTH);
+    }
+
+    //TODO : Initialize module specific parameters
+}
+
+AdecModule *<MOD_NAME>_CreateModule(void *_mem_stat,
+                                Module<MOD_NAME>Param* _param)
+{
+    AdecModule      *new_module;
+    int              struct_size;
+
+    struct_size = sizeof(AdecModule) + sizeof(Module<MOD_NAME>);
+
+    new_module = ADEC_MALLOC(_mem_stat, struct_size, AdecModule);
+
+    if (new_module == NULL)
+    {
+        return NULL;
+    }
+
+    _<MOD_NAME>_InitInternal(new_module, _mem_stat, _param);
+
+    return new_module;
+}
+
+int <MOD_NAME>_InitModule(void* _module_buffer,
+                      int _mem_size,
+                      void *_mem_stat,
+                      Module<MOD_NAME>Param* _param)
+{
+    AdecModule      *new_module;
+    int              struct_size;
+
+    struct_size = sizeof(AdecModule) + sizeof(Module<MOD_NAME>);
+
+    if (_mem_size < struct_size)
+    {
+        return -ADEC_ERR_NOT_ENOUGH_MEM;
+    }
+
+    new_module = (AdecModule*)_module_buffer;
+
+    _<MOD_NAME>_InitInternal(new_module, _mem_stat, _param);
+
+    return struct_size;
+}
+
+void <MOD_NAME>_TerminateModule(void *_module)
+{
+    AdecModule      *module;
+    Module<MOD_NAME>    *mod_specific;
+
+    ADEC_ASSERT(_module != NULL, return);
+    module = (AdecModule*)_module;
+    ADEC_ASSERT(module->module_tag.tag == <MOD_TAG>, return);
+
+    mod_specific = (Module<MOD_NAME>*)module->module_specific;
+    ADEC_FREE(mod_specific->mem_stat, module);
+
+}

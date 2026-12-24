@@ -1,0 +1,38 @@
+From 87836beaeee426a4b558f960d5b581403b98468d Mon Sep 17 00:00:00 2001
+From: "earnest.son" <earnest.son@lge.com>
+Date: Wed, 20 Mar 2019 17:06:58 +0900
+Subject: [PATCH] Support new toolchain kernel header (4.18)
+
+:Release Notes:
+Keep the compatiblility with kernel header 4.18
+
+:Detailed Notes:
+-#define DTV_MAX_COMMAND                DTV_STAT_TOTAL_BLOCK_COUNT
++/* Physical layer scrambling */
++#define DTV_SCRAMBLING_SEQUENCE_INDEX   70
++
++//#define DTV_MAX_COMMAND              DTV_STAT_TOTAL_BLOCK_COUNT
++#define DTV_MAX_COMMAND                DTV_SCRAMBLING_SEQUENCE_INDEX
+---
+ include/uapi/linux/dvb/frontend.h | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/include/uapi/linux/dvb/frontend.h b/include/uapi/linux/dvb/frontend.h
+index 00a20cd..8fb13fa 100644
+--- a/include/uapi/linux/dvb/frontend.h
++++ b/include/uapi/linux/dvb/frontend.h
+@@ -307,7 +307,11 @@ enum fe_interleaving {
+ #define DTV_STAT_ERROR_BLOCK_COUNT	68
+ #define DTV_STAT_TOTAL_BLOCK_COUNT	69
+
+-#define DTV_MAX_COMMAND		DTV_STAT_TOTAL_BLOCK_COUNT
++/* Physical layer scrambling */
++#define DTV_SCRAMBLING_SEQUENCE_INDEX   70
++
++//#define DTV_MAX_COMMAND		DTV_STAT_TOTAL_BLOCK_COUNT
++#define DTV_MAX_COMMAND		DTV_SCRAMBLING_SEQUENCE_INDEX
+
+ enum fe_pilot {
+	PILOT_ON,
+--
+1.9.1

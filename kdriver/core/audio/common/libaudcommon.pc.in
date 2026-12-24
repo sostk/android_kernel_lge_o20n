@@ -1,0 +1,11 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+exec_prefix=${prefix}
+libdir=${exec_prefix}/lib
+includedir=${prefix}/include
+
+Name: libaudcommon
+Description: audio common interface library of LGe SIC
+Requires: liblogs
+Version: 1.0.0
+Cflags: -I${includedir}/audcommon
+Libs: -L${libdir} -laudcommon

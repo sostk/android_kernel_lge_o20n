@@ -1,0 +1,10 @@
+meta-lg-webos: builds/starfish/koli/47 (0835620e95422fd50d36cbc3762aaf030a011b21)
+MACHINE: o20n
+linux-rockhopper: submissions/229.kcl4tv.6 (15f6fbdf3ab7b739712467f34f02d74b9bf340a9)
+kdriver: submissions/827.86.koli.1 (ac5b7cfde5ad1f07897ec5ee016b100ba80b9759)
+kdriver/core/audio/common: 084d0eee531a90c0b7dbcdac48b78f02e36ef98d
+kdriver/core/hma: a728a88d97ec391922701e557c9e76c1c8639cab
+kdriver/core/vdec: 3d93097d92f1acbafbbb40952ccb8d562a900837
+kdriver/core/fwload: 0a7710c66c1f1b297b3cb415aad457c862d9de34
+kdriver/core/gpu/kernel: a7669caf7fed87d8e7de17f7d63738a74db62bf9
+linuxtv-ext-header: submissions/83.kcl4tv.7 (c7db9aec5485236914b719a551f68e307eb73117)

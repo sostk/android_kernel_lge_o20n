@@ -1,0 +1,6 @@
+#ifndef _COMMON_AUD_CONFIG_BUILD_H_
+#define _COMMON_AUD_CONFIG_BUILD_H_
+
+#define ADEC_OPT_CODE	CODE_USER
+
+#endif

@@ -1,0 +1,6 @@
+
+GPU_RELEASE_o20 = r9
+GPU_RELEASE_e60 = r17
+
+obj-y += $(GPU_RELEASE_$(PLATFORM_CHIP_NAME))/
+

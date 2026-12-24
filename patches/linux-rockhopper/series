@@ -1,0 +1,3 @@
+fix_kimage_reference.patch
+fix_lzopack_and_lz4pack_path.patch
+0001-Support-new-toolchain-kernel-header-4.18.patch
