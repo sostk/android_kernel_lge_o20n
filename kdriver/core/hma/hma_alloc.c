@@ -950,7 +950,7 @@ phys_addr_t hma_alloc_preferred(const char *poolname,
 	char comm[TASK_COMM_LEN + 1];
 	phys_addr_t addr;
 
-	get_task_comm(comm, current);
+	__get_task_comm(comm, sizeof(comm), current);
 	comm[TASK_COMM_LEN] = 0;
 
 	alloc(poolname, size, 0, preferred, comm, &addr);
@@ -1023,7 +1023,7 @@ phys_addr_t hma_alloc(const char *poolname, int size, int align)
 	char comm[TASK_COMM_LEN + 1];
 	phys_addr_t addr;
 
-	get_task_comm(comm, current);
+	__get_task_comm(comm, sizeof(comm), current);
 	comm[TASK_COMM_LEN] = 0;
 
 	alloc(poolname, size, align, 0, comm, &addr);
@@ -1044,7 +1044,7 @@ unsigned int hma_allock(const char *poolname,
 {
 	char comm[TASK_COMM_LEN + 1];
 
-	get_task_comm(comm, current);
+	__get_task_comm(comm, sizeof(comm), current);
 	comm[TASK_COMM_LEN] = 0;
 
 	return alloc(poolname, size, align, 0, comm, addr);
