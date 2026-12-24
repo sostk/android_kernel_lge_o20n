@@ -985,8 +985,12 @@ static int ion_vm_fault(struct vm_area_struct *vma, struct vm_fault *vmf)
 	pfn = page_to_pfn(ion_buffer_page(buffer->pages[vmf->pgoff]));
 	ret = vm_insert_pfn(vma, (unsigned long)vmf->virtual_address, pfn);
 	mutex_unlock(&buffer->lock);
-	if (ret)
-		return VM_FAULT_ERROR;
+	/*
+	 * -EBUSY: another thread touched the same page first, it is there now.
+	 * VM_FAULT_ERROR here would start the out of memory killer.
+	 */
+	if (ret && ret != -EBUSY)
+		return ret == -ENOMEM ? VM_FAULT_OOM : VM_FAULT_SIGBUS;
 
 	return VM_FAULT_NOPAGE;
 }

@@ -94,7 +94,12 @@ static inline const char *check_kernel_text_object(const void *ptr,
 						   unsigned long n)
 {
 	unsigned long textlow = (unsigned long)_stext;
+#ifdef CONFIG_ARM64
+	/* here _etext comes after the read-only data, copying that is fine */
+	unsigned long texthigh = (unsigned long)__start_rodata;
+#else
 	unsigned long texthigh = (unsigned long)_etext;
+#endif
 	unsigned long textlow_linear, texthigh_linear;
 
 	if (overlaps(ptr, n, textlow, texthigh))
