@@ -359,8 +359,11 @@ void		BASE_DEV_PreInit	( void )
  * Drivers that are left out, comma between the names. The tuner (DEMOD): after a kexec it still runs from webOS and may raise its
  * interrupt before the driver is ready. DEMOD_L1_IPC_Handler then returns without clearing it, it comes again at once, forever, and
  * the TV hangs until the micom resets it. Android has no use for the tuner.
+ *
+ * HDMI20_Init: left out until it is tested again. Nothing on Android shows the pictures from the HDMI ports yet. This also leaves out ARC
+ * and eARC, for sound through a soundbar.
  */
-static char *kdrv_skip = "DEMOD_Init";
+static char *kdrv_skip = "DEMOD_Init,HDMI20_Init";
 module_param(kdrv_skip, charp, 0444);
 
 static bool kdrv_skipped(void *init)
