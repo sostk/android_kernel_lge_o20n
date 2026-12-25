@@ -14,8 +14,9 @@
  *                              also later through /sys/module/c1_boot/parameters/limit_s
  * c1_boot.disk=1               also write the messages to the USB drive from the moment the kernel sees it, straight to unused sectors
  *                              in front of the first partition (only if that is called c1_boot). Survives everything. LG's drivers
- *                              wait until "kdrv: start ..." is written, so the last line tells where it stopped. Read it with
- *                              dd if=/dev/sda bs=512 skip=1024 count=1024 | tr -d '\\0'
+ *                              wait until "kdrv: start ..." is written, so the last line tells where it stopped. All messages, also
+ *                              the ones the console leaves out. The first 128 KB stay, the rest goes round. Read sectors 1024 to
+ *                              2047: from the first empty 4 KB page after 128 KB to the end comes before what is in front of it
  * c1boot=<micom>,<watchdog>,<picture 1>,<picture 2>   other addresses, for tests in the emulator. 0 = leave out
  *
  * Micom request as in LG's ucom_o20_func.c: length and type, a counting number, the command (0xc0 = "anything new?").
@@ -24,6 +25,9 @@
  */
 #include <linux/bio.h>
 #include <linux/blkdev.h>
+#include <linux/ioprio.h>
+#include <linux/kmsg_dump.h>
+#include <linux/mutex.h>
 #include <linux/genhd.h>
 #include <linux/kthread.h>
 #include <linux/mm.h>
@@ -265,21 +269,36 @@ static struct block_device *disk_dev;
 static u32 disk_len, disk_done;
 extern initcall_t c1_boot_step;
 
-/* the last page stays empty, it marks the end */
-static void disk_write(struct console *con, const char *s, unsigned int n)
+#define DISK_HEAD	(128 * 1024)	/* the beginning, stays */
+#define DISK_RING	(DISK_SIZE - DISK_HEAD)
+
+/* disk_len and disk_done count on and on, the page behind the newest one is always empty and marks the end */
+static u32 disk_at(u32 n)
 {
-	n = min_t(u32, n, DISK_SIZE - PAGE_SIZE - disk_len);
-	memcpy(disk_buf + disk_len, s, n);
-	smp_wmb();
-	disk_len += n;
+	return n < DISK_HEAD ? n : DISK_HEAD + (n - DISK_HEAD) % DISK_RING;
 }
 
-static struct console disk_console = {
-	.name = "c1disk",
-	.write = disk_write,
-	.flags = CON_PRINTBUFFER | CON_ENABLED | CON_ANYTIME,
-	.index = -1,
-};
+static DEFINE_MUTEX(disk_mutex);
+static struct kmsg_dumper disk_reader = { .active = true };
+
+/* everything new in the kernel's message memory, whatever the console level is */
+static void disk_collect(void)
+{
+	static char line[1024];
+	size_t n;
+	u32 i;
+
+	mutex_lock(&disk_mutex);
+	while (disk_len - disk_done < DISK_RING / 2 && kmsg_dump_get_line(&disk_reader, true, line, sizeof(line), &n))
+		for (i = 0; i < n; i++, disk_len++) {
+			if (!(disk_len & ~PAGE_MASK)) {
+				memset(disk_buf + disk_at(disk_len), 0, PAGE_SIZE);
+				memset(disk_buf + disk_at(disk_len + PAGE_SIZE), 0, PAGE_SIZE);
+			}
+			disk_buf[disk_at(disk_len)] = line[i];
+		}
+	mutex_unlock(&disk_mutex);
+}
 
 /* only a drive whose first partition is called c1_boot and leaves the place in front of it free */
 static struct block_device *disk_find(void)
@@ -333,20 +352,27 @@ static int disk_thread(void *unused)
 		msleep(20);
 	}
 	pr_info("c1boot: messages also go to the USB drive\n");
+	set_task_ioprio(current, IOPRIO_PRIO_VALUE(IOPRIO_CLASS_RT, 0));	/* before all of Android's writing */
 	for (at = 0; at < DISK_SIZE; at += PAGE_SIZE)	/* remove the old ones */
-		if (at >= disk_len && disk_page(at))
+		if (disk_page(at))
 			break;
-	while (disk_done < DISK_SIZE - PAGE_SIZE) {
+	while (1) {
 		if (time_after_eq(jiffies, next) && time_before(jiffies, (unsigned long)INITIAL_JIFFIES + 90 * HZ)) {
 			next = jiffies + HZ / 2;
 			pr_info("c1boot: alive, last step %pf, micom asked %u, no answer %u\n", c1_boot_step, asked, no_answer);
 		}
-		len = ACCESS_ONCE(disk_len);
-		smp_rmb();
-		for (at = disk_done & PAGE_MASK; at < len; at += PAGE_SIZE)
-			if (disk_page(at))
-				return 0;	/* the drive is gone */
-		disk_done = len;
+		disk_collect();
+		mutex_lock(&disk_mutex);
+		len = disk_len;
+		mutex_unlock(&disk_mutex);
+		if (disk_done != len) {
+			for (at = disk_done & PAGE_MASK; at < len; at += PAGE_SIZE)
+				if (disk_page(disk_at(at)))
+					return 0;	/* the drive is gone */
+			if ((disk_done ^ len) & PAGE_MASK || !disk_done)
+				disk_page(disk_at(at));	/* the empty one */
+			disk_done = len;
+		}
 		msleep(20);
 	}
 	return 0;
@@ -364,6 +390,7 @@ void c1_boot_flush(void)
 	for (i = 0; !waited && !disk_dev && i < 300; i++)
 		msleep(20);
 	waited = true;
+	disk_collect();
 	len = ACCESS_ONCE(disk_len);
 	for (i = 0; disk_dev && ACCESS_ONCE(disk_done) < len && i < 50; i++)
 		msleep(10);
@@ -374,7 +401,6 @@ static void __init disk_init(void)
 	disk_buf = (u8 *)__get_free_pages(GFP_KERNEL | __GFP_ZERO, get_order(DISK_SIZE));
 	if (!disk_buf)
 		return;
-	register_console(&disk_console);
 }
 
 /* the kernel can only look for drives after subsys_initcall */
