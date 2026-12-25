@@ -321,7 +321,7 @@ static void _AUDIO_IMC_ReceiveWorkQueue (struct work_struct *data)
         check_core (imc, 1);
     }
     else
-        error ("no imc\n");
+        pr_info_once ("audio: a DSP interrupts, but nothing uses the sound yet\n");    /* left running by webOS before a kexec */
 
     //Unlock a AUDIO IMC Workqueue Process Semaphore
     AUDIO_IMC_WQ_UNLOCK ();

@@ -144,14 +144,14 @@ static void sunplus_work_func(struct work_struct *work)
 			dev_info(&phydev->dev, "ADJ_ADC: switch to %04x @ %u\n",
 			         v, rx_crc_err);
 		} else {
-			dev_info(&phydev->dev, "ADJ_ADC: curr(%u) last(%u)\n",
+			dev_dbg(&phydev->dev, "ADJ_ADC: curr(%u) last(%u)\n",
 			         rx_crc_err, priv->rx_crc_err);
 		}
 	} else {
 		dev_info(&phydev->dev, "ADJ_ADC: no link\n");
 	}
 
-	dev_info(&phydev->dev, "ADJ_ADC: schedule\n");
+	dev_dbg(&phydev->dev, "ADJ_ADC: schedule\n");
 	mod_delayed_work(system_power_efficient_wq, &priv->dwork, DWORK_INTERVAL);
 }
 
@@ -192,7 +192,7 @@ static int sunplus_soft_reset(struct phy_device *phydev)
 	if (priv->dwork_enable) {
 		priv->rx_crc_err = 0;
 
-		dev_info(&phydev->dev, "ADJ_ADC: schedule\n");
+		dev_dbg(&phydev->dev, "ADJ_ADC: schedule\n");
 		mod_delayed_work(system_power_efficient_wq, &priv->dwork, DWORK_INTERVAL);
 	}
 
@@ -230,7 +230,7 @@ static int sunplus_probe(struct phy_device *phydev)
 
 	if (priv->dwork_enable) {
 		INIT_DELAYED_WORK(&priv->dwork, sunplus_work_func);
-		dev_info(&phydev->dev, "ADJ_ADC: schedule\n");
+		dev_dbg(&phydev->dev, "ADJ_ADC: schedule\n");
 		queue_delayed_work(system_power_efficient_wq, &priv->dwork, DWORK_INTERVAL);
 	}
 
