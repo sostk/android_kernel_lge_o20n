@@ -409,7 +409,8 @@ static irqreturn_t audipc_handle_irq (int irq, void *dev)
     return IRQ_HANDLED;
 }
 
-int AUDIO_IMC_Init (void)
+/* Only after AUDIO_HAL_Initialize(): after a kexec the DSPs still run and interrupt at once, the handler needs the registers. */
+void AUDIO_IMC_StartIrq (void)
 {
     int i;
 
@@ -423,6 +424,11 @@ int AUDIO_IMC_Init (void)
         if (ret < 0)
             error ("request_irq() failed for dsp %s\n", audirqs[i].name);
     }
+}
+
+int AUDIO_IMC_Init (void)
+{
+    int i;
 
     for (i = 0; i < ARRAY_SIZE (ipc_descs); i++)
     {

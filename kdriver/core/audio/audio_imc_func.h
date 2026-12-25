@@ -101,6 +101,7 @@ struct aimc;
 extern struct aimc *audio_aimc;
 
 int AUDIO_IMC_Init (void);
+void AUDIO_IMC_StartIrq (void);
 int AUDIO_IMC_Open(void);
 void AUDIO_IMC_Close(void);
 

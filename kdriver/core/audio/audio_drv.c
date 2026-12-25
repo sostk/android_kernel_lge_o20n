@@ -780,7 +780,8 @@ static int AUDIO_Init (void)
         return -EIO;
     }
 
-    AUDIO_HAL_Initialize ();
+    if (AUDIO_HAL_Initialize () == 0)
+        AUDIO_IMC_StartIrq ();
 
     //L18F Ddoes not support ALSA Module
     //Initializes ALSA Machine driver.
