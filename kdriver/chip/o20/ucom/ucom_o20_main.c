@@ -352,6 +352,15 @@ static int o20_ucom_poll_read(u8 *answer)
 	return ret;
 }
 
+/* only for the very end of a power off, so no lock: whoever had it doesn't run any more */
+static int o20_ucom_off_write(u8 cmd, u8 *data, int size)
+{
+	LX_UCOM_PARAM_T param = { .Cmd = cmd, .bufSize = size };
+
+	param.ubuf = data;
+	return ucom_o20_func->write(&param);
+}
+
 static void o20_ucom_init(void)
 {
 	/* initialize micom control base */
@@ -363,7 +372,7 @@ static void o20_ucom_init(void)
 		ucom_o20_func = get_o20_ucom_func();
 		ucom_o20_func->init();
 		o20_ucom_inited = 1;
-		if (o20_ucom_poll_start(o20_ucom_poll_read) < 0)
+		if (o20_ucom_poll_start(o20_ucom_poll_read, o20_ucom_off_write) < 0)
 			KDRV_UCOM_ERROR("nobody will ask the micom, the TV may switch off\n");
 	}
 

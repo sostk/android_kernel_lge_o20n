@@ -14,6 +14,7 @@
 #include <linux/kernel.h>
 #include <linux/kthread.h>
 #include <linux/module.h>
+#include <linux/pm.h>
 #include <linux/sched.h>
 
 #include "ucom_o20_poll.h"
@@ -28,7 +29,16 @@ static bool ucom_poll = true;
 module_param(ucom_poll, bool, 0644);
 MODULE_PARM_DESC(ucom_poll, "ask the micom when no program does");
 
+/*
+ * Android's "power off": 0x25 is the command micomservice switches the TV off with (mode 0: off, 2: standby, 3: on; reason 16: remote).
+ * Without ucom_off the micom just gets no more answers, and resets the TV after about 10 s: it starts again, with webOS.
+ */
+static bool ucom_off;
+module_param(ucom_off, bool, 0644);
+MODULE_PARM_DESC(ucom_off, "tell the micom to switch the TV off at power off");
+
 static int (*poll_read)(u8 *answer);
+static int (*off_write)(u8 cmd, u8 *data, int size);
 static struct input_dev *poll_input;
 static struct task_struct *poll_task;
 static unsigned long user_seen;
@@ -151,13 +161,34 @@ static int poll_thread(void *unused)
 	return 0;
 }
 
-int o20_ucom_poll_start(int (*read)(u8 *answer))
+/* programs are gone, but the other CPUs still run: let the last question end */
+static void off_prepare(void)
+{
+	ucom_poll = false;
+	msleep(10 * POLL_MS);
+}
+
+/* only this CPU is left, without interrupts */
+static void off(void)
+{
+	u8 data[2] = { 0, 16 };
+	int i;
+
+	for (i = 0; ucom_off && i < 3; i++) {
+		pr_emerg("ucom: switching the TV off: %d\n", off_write(0x25, data, sizeof(data)));
+		mdelay(2000);
+	}
+	pr_emerg("ucom: no more answers for the micom, it resets the TV\n");
+}
+
+int o20_ucom_poll_start(int (*read)(u8 *answer), int (*write)(u8 cmd, u8 *data, int size))
 {
 	int i, ret;
 
 	if (poll_task)
 		return 0;
 	poll_read = read;
+	off_write = write;
 	poll_input = input_allocate_device();
 	if (!poll_input)
 		return -ENOMEM;
@@ -181,6 +212,8 @@ int o20_ucom_poll_start(int (*read)(u8 *answer))
 		input_unregister_device(poll_input);
 		return ret;
 	}
+	pm_power_off_prepare = off_prepare;
+	pm_power_off = off;
 	return 0;
 }
 
@@ -188,6 +221,8 @@ void o20_ucom_poll_stop(void)
 {
 	if (!poll_task)
 		return;
+	pm_power_off_prepare = NULL;
+	pm_power_off = NULL;
 	kthread_stop(poll_task);
 	poll_task = NULL;
 	input_unregister_device(poll_input);
