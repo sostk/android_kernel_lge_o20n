@@ -14,12 +14,14 @@
 #include <linux/kernel.h>
 #include <linux/kthread.h>
 #include <linux/module.h>
+#include <linux/sched.h>
 
 #include "ucom_o20_poll.h"
 
 #define POLL_MS		40	/* same as micomservice */
 #define USER_MS		1000	/* a program that asked this recently is still doing the job */
 #define HOLD_MS		400	/* let go of a button when neither repeat nor release came */
+#define LATE_MS		500	/* say so when the micom had to wait longer than this. After about 10 s it switches the TV off */
 #define ERROR_MAX	5	/* messages about failed questions */
 
 static bool ucom_poll = true;
@@ -80,11 +82,14 @@ static void send_key(unsigned int key, int down)
 
 static int poll_thread(void *unused)
 {
-	unsigned int held = 0, errors = 0, key;
-	unsigned long last = jiffies;
+	unsigned int held = 0, errors = 0, key, late = LATE_MS, waited;
+	unsigned long last = jiffies, answered = jiffies;
+	struct sched_param first = { .sched_priority = 1 };
 	bool asking = false;
 	u8 a[3];
 
+	/* a busy system must not keep the micom waiting */
+	sched_setscheduler(current, SCHED_FIFO, &first);
 	while (!kthread_should_stop()) {
 		bool ask = ucom_poll && !(user_ever && time_before(jiffies, user_seen + msecs_to_jiffies(USER_MS)));
 
@@ -96,6 +101,13 @@ static int poll_thread(void *unused)
 			a[0] = 0xff;
 			if (errors < ERROR_MAX && ++errors)
 				pr_warn("ucom: the micom did not answer\n");
+		} else {
+			waited = jiffies_to_msecs(jiffies - answered);
+			if (ask && waited > late) {	/* only a new longest time, so this can't flood the log */
+				late = waited;
+				pr_warn("ucom: the micom had to wait %u ms\n", waited);
+			}
+			answered = jiffies;
 		}
 		key = keymap[a[1]];
 		switch (a[0]) {

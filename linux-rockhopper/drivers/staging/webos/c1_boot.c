@@ -198,7 +198,9 @@ static struct console screen_console = {
 
 /* ---- messages in memory ---- */
 #define KEEP_SIZE	(256 * 1024)
-static unsigned long keep_at[] = { 0x5e900000, 0x5e800000, 0x5e700000, 0x5d000000, 0x53800000, 0x54400000, 0x52000000 };
+/* only memory that is set aside for video encoder, JPEG and video decoder. Not the parts with "CMA ... enabled" in the log: there
+ * the kernel also puts programs, and this would write over them */
+static unsigned long keep_at[] = { 0x5e900000, 0x5e800000, 0x53800000, 0x54400000 };
 static bool keep;
 module_param(keep, bool, 0444);
 module_param_array(keep_at, ulong, NULL, 0444);
