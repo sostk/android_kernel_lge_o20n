@@ -319,6 +319,11 @@ static volatile uint32_t *lne_status;
 static void reg_dump_control (void);
 static void AUIDO_ResetLNE (void);
 
+/* 1 = as below, 2 = no reset at all, 0 = LG's full reset */
+static int aud_soft_reset = 1;
+module_param (aud_soft_reset, int, 0444);
+#define AUD_SWRESET_BUS                 0x7     /* aresetout, apbresetout, aversetout */
+
 int AUDIO_HAL_ResetInitHW (void)
 {
     info ("reset & init hardware.\n");
@@ -329,6 +334,25 @@ int AUDIO_HAL_ResetInitHW (void)
     debug ("release audio reset\n");
 
     /* release all SWRESET except dsp */
+#ifdef CHIP_NAME_o20
+    if (aud_soft_reset && (REG_NAME (swreset) & AUD_SWRESET_BUS))
+    {
+        /*
+         * The block is running, webOS had it before a kexec. Taking its memory bus out of reset again then hangs the whole TV, most
+         * times. So stop what moves data, give that time to end, and reset everything but the bus.
+         */
+        static const unsigned int engines[] = { TPIBC_DSPMODE, SAIBC_DSPMODE, AOCBC_DSPMODE };
+        int i;
+
+        for (i = 0; i < ARRAY_SIZE (engines); i++)
+            ((volatile uint32_t *) g_pRealRegAud)[engines[i] / 4] = 0;
+        msleep (10);
+        info ("already running, the bus stays on\n");
+        if (aud_soft_reset == 1)
+            WR_NAME (swreset, AUD_SWRESET_BUS);
+    }
+    else
+#endif
     WR_NAME (swreset, 0);
 
 #define SWRESET_DSP0_BRESET             (1U<<12)

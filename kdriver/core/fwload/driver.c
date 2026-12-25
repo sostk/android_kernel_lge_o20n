@@ -1004,6 +1004,13 @@ struct mcu *fwload_dev_to_mcu(struct device *dev)
 
 EXPORT_SYMBOL(fwload_dev_to_mcu);
 
+/*
+ * After kexec these processors still run the programs webOS gave them, in memory that other drivers now clear and use for themselves. The
+ * sound processor was seen reading from address 0. So stop each one before any driver uses its memory.
+ */
+static bool fwload_stop_old = true;
+module_param(fwload_stop_old, bool, 0444);
+
 int fwload_register(struct mcu *mcu)
 {
 	static int minor;
@@ -1042,6 +1049,11 @@ int fwload_register(struct mcu *mcu)
 	ret = mcu->init(mcu);
 	if (ret < 0)
 		error("%s init failed. %d\n", mcu->name, ret);
+	else if (fwload_stop_old && mcu->halt && mcu->reset) {
+		mcu->halt(mcu, 1);
+		mcu->reset(mcu, 1);
+		info("%s stopped until it gets a program\n", mcu->name);
+	}
 
 	if (proc_root) {
 		mc->proc = proc_mkdir(mcu->name, proc_root);
