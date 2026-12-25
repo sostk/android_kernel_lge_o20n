@@ -17,6 +17,7 @@
  *                              wait until "kdrv: start ..." is written, so the last line tells where it stopped. All messages, also
  *                              the ones the console leaves out. The first 128 KB stay, the rest goes round. Read sectors 1024 to
  *                              2047: from the first empty 4 KB page after 128 KB to the end comes before what is in front of it
+ * c1_boot.trace=<n>           with c1_boot.disk=1: also write the next n start functions, each before it runs. Slower
  * c1boot=<micom>,<watchdog>,<picture 1>,<picture 2>   other addresses, for tests in the emulator. 0 = leave out
  *
  * Micom request as in LG's ucom_o20_func.c: length and type, a counting number, the command (0xc0 = "anything new?").
@@ -394,6 +395,19 @@ void c1_boot_flush(void)
 	len = ACCESS_ONCE(disk_len);
 	for (i = 0; disk_dev && ACCESS_ONCE(disk_done) < len && i < 50; i++)
 		msleep(10);
+}
+
+/* c1_boot.trace=<n>: the n start functions after LG's drivers, each is on the drive before it runs */
+static int trace;
+module_param(trace, int, 0444);
+
+void c1_boot_trace(initcall_t fn)
+{
+	if (trace <= 0 || !ACCESS_ONCE(disk_dev))
+		return;
+	trace--;
+	pr_info("c1boot: step %pf\n", fn);
+	c1_boot_flush();
 }
 
 static void __init disk_init(void)

@@ -788,6 +788,7 @@ static int __init_or_module do_one_initcall_debug(initcall_t fn)
 }
 
 extern initcall_t c1_boot_step;
+extern void c1_boot_trace(initcall_t fn);
 
 int __init_or_module do_one_initcall(initcall_t fn)
 {
@@ -798,6 +799,7 @@ int __init_or_module do_one_initcall(initcall_t fn)
 	if (initcall_blacklisted(fn))
 		return -EPERM;
 	c1_boot_step = fn;
+	c1_boot_trace(fn);
 
 	if (initcall_debug)
 		ret = do_one_initcall_debug(fn);
