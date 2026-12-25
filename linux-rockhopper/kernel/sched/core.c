@@ -3127,7 +3127,6 @@ static void __sched notrace __schedule(bool preempt)
 
 	cpu = smp_processor_id();
 	rq = cpu_rq(cpu);
-	rcu_note_context_switch();
 	prev = rq->curr;
 
 	/*
@@ -3147,12 +3146,19 @@ static void __sched notrace __schedule(bool preempt)
 		hrtick_clear(rq);
 
 	/*
+	 * RCU takes its lock without switching interrupts off. If one comes
+	 * in between and wants the same lock, everything stops forever.
+	 */
+	local_irq_disable();
+	rcu_note_context_switch();
+
+	/*
 	 * Make sure that signal_pending_state()->signal_pending() below
 	 * can't be reordered with __set_current_state(TASK_INTERRUPTIBLE)
 	 * done by the caller to avoid the race with signal_wake_up().
 	 */
 	smp_mb__before_spinlock();
-	raw_spin_lock_irq(&rq->lock);
+	raw_spin_lock(&rq->lock);
 	lockdep_pin_lock(&rq->lock);
 
 	rq->clock_skip_update <<= 1; /* promote REQ to ACT */
