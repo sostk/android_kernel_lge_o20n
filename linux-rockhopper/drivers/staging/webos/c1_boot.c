@@ -12,13 +12,22 @@
  *                              it alone they can be read there from webOS (tv/diag/keep.c)
  * c1_boot.limit_s=<seconds>    restart the TV after this time, back to webOS. For tries with nobody at the TV. 0 = never,
  *                              also later through /sys/module/c1_boot/parameters/limit_s
+ * c1_boot.disk=1               also write the messages to the USB drive from the moment the kernel sees it, straight to unused sectors
+ *                              in front of the first partition (only if that is called c1_boot). Survives everything. LG's drivers
+ *                              wait until "kdrv: start ..." is written, so the last line tells where it stopped. Read it with
+ *                              dd if=/dev/sda bs=512 skip=1024 count=1024 | tr -d '\\0'
  * c1boot=<micom>,<watchdog>,<picture 1>,<picture 2>   other addresses, for tests in the emulator. 0 = leave out
  *
  * Micom request as in LG's ucom_o20_func.c: length and type, a counting number, the command (0xc0 = "anything new?").
  *
  * SPDX-License-Identifier: GPL-2.0
  */
+#include <linux/bio.h>
+#include <linux/blkdev.h>
+#include <linux/genhd.h>
+#include <linux/kthread.h>
 #include <linux/mm.h>
+#include <linux/sched.h>
 #include <linux/notifier.h>
 #include <linux/slab.h>
 #include <linux/vmalloc.h>
@@ -246,6 +255,137 @@ static void __init keep_init(void)
 	register_console(&keep_console);
 }
 
+/* ---- messages on the USB drive ---- */
+#define DISK_SECTOR	1024	/* up to 2048, where the first partition begins */
+#define DISK_SIZE	(512 * 1024)
+static bool disk;
+module_param(disk, bool, 0444);
+static u8 *disk_buf;
+static struct block_device *disk_dev;
+static u32 disk_len, disk_done;
+extern initcall_t c1_boot_step;
+
+/* the last page stays empty, it marks the end */
+static void disk_write(struct console *con, const char *s, unsigned int n)
+{
+	n = min_t(u32, n, DISK_SIZE - PAGE_SIZE - disk_len);
+	memcpy(disk_buf + disk_len, s, n);
+	smp_wmb();
+	disk_len += n;
+}
+
+static struct console disk_console = {
+	.name = "c1disk",
+	.write = disk_write,
+	.flags = CON_PRINTBUFFER | CON_ENABLED | CON_ANYTIME,
+	.index = -1,
+};
+
+/* only a drive whose first partition is called c1_boot and leaves the place in front of it free */
+static struct block_device *disk_find(void)
+{
+	char name[] = "sda";
+	struct block_device *b, *whole = NULL;
+	dev_t dev;
+
+	for (; name[2] <= 'd' && !whole; name[2]++) {
+		dev = blk_lookup_devt(name, 1);
+		if (!dev)
+			continue;
+		b = blkdev_get_by_dev(dev, FMODE_READ, NULL);
+		if (IS_ERR(b))
+			continue;
+		if (b->bd_part->info && b->bd_part->start_sect == DISK_SECTOR + DISK_SIZE / 512 &&
+		    !strcmp((char *)b->bd_part->info->volname, "c1_boot"))
+			whole = blkdev_get_by_dev(disk_devt(b->bd_disk), FMODE_READ | FMODE_WRITE, NULL);
+		blkdev_put(b, FMODE_READ);
+		if (IS_ERR(whole))
+			whole = NULL;
+	}
+	return whole;
+}
+
+static int disk_page(u32 at)
+{
+	struct bio *bio = bio_alloc(GFP_NOIO, 1);
+	int ret;
+
+	if (!bio)
+		return -ENOMEM;
+	bio->bi_bdev = disk_dev;
+	bio->bi_iter.bi_sector = DISK_SECTOR + at / 512;
+	bio_add_page(bio, virt_to_page(disk_buf + at), PAGE_SIZE, 0);
+	ret = submit_bio_wait(WRITE_FLUSH_FUA, bio);
+	bio_put(bio);
+	return ret;
+}
+
+static int disk_thread(void *unused)
+{
+	struct sched_param first = { .sched_priority = 1 };
+	unsigned long next = jiffies;
+	u32 len, at;
+
+	sched_setscheduler(current, SCHED_FIFO, &first);
+	while (!(disk_dev = disk_find())) {
+		if (time_after(jiffies, (unsigned long)INITIAL_JIFFIES + 60 * HZ))
+			return 0;
+		msleep(20);
+	}
+	pr_info("c1boot: messages also go to the USB drive\n");
+	for (at = 0; at < DISK_SIZE; at += PAGE_SIZE)	/* remove the old ones */
+		if (at >= disk_len && disk_page(at))
+			break;
+	while (disk_done < DISK_SIZE - PAGE_SIZE) {
+		if (time_after_eq(jiffies, next) && time_before(jiffies, (unsigned long)INITIAL_JIFFIES + 90 * HZ)) {
+			next = jiffies + HZ / 2;
+			pr_info("c1boot: alive, last step %pf, micom asked %u, no answer %u\n", c1_boot_step, asked, no_answer);
+		}
+		len = ACCESS_ONCE(disk_len);
+		smp_rmb();
+		for (at = disk_done & PAGE_MASK; at < len; at += PAGE_SIZE)
+			if (disk_page(at))
+				return 0;	/* the drive is gone */
+		disk_done = len;
+		msleep(20);
+	}
+	return 0;
+}
+
+/* wait until everything so far is on the drive, but never for long */
+void c1_boot_flush(void)
+{
+	static bool waited;
+	int i;
+	u32 len;
+
+	if (!disk_buf)
+		return;
+	for (i = 0; !waited && !disk_dev && i < 300; i++)
+		msleep(20);
+	waited = true;
+	len = ACCESS_ONCE(disk_len);
+	for (i = 0; disk_dev && ACCESS_ONCE(disk_done) < len && i < 50; i++)
+		msleep(10);
+}
+
+static void __init disk_init(void)
+{
+	disk_buf = (u8 *)__get_free_pages(GFP_KERNEL | __GFP_ZERO, get_order(DISK_SIZE));
+	if (!disk_buf)
+		return;
+	register_console(&disk_console);
+}
+
+/* the kernel can only look for drives after subsys_initcall */
+static int __init disk_start(void)
+{
+	if (disk_buf && IS_ERR(kthread_run(disk_thread, NULL, "c1-disk")))
+		pr_err("c1boot: no messages on the USB drive\n");
+	return 0;
+}
+fs_initcall(disk_start);
+
 /* ---- tell the crashed step by time ---- */
 /*
  * c1_boot.tell=1, 10 or 100: at a panic wait 4 s for each count of that digit of the number of the last started initcall
@@ -345,6 +485,8 @@ static int __init c1_boot_init(void)
 		tell_init();
 	if (keep)
 		keep_init();
+	if (disk)
+		disk_init();
 	if (screen_s) {
 		screen_end = jiffies + screen_s * HZ;
 		for (i = 0; i < 2; i++) {

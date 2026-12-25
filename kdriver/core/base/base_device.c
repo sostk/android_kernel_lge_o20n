@@ -355,6 +355,7 @@ void		BASE_DEV_PreInit	( void )
 	}
 }
 
+extern void c1_boot_flush(void);	/* c1_boot.disk=1: the message above is on the USB drive before the driver starts */
 void		BASE_DEV_Init	( void )
 {
 	int		i;
@@ -363,6 +364,7 @@ void		BASE_DEV_Init	( void )
 	for ( i=0; i< num_devices; i++ )
 	{
 		pr_info("kdrv: start %d of %d, %pf\n", i + 1, num_devices - 1, g_device_init_table[i].InitModule);
+		c1_boot_flush();
 		if ( g_device_init_table[i].InitModule ) g_device_init_table[i].InitModule();
 	}
 }
