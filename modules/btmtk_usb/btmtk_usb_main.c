@@ -193,6 +193,11 @@ static u8 need_reopen;
 /* bluetooth KPI feautre, bperf */
 static u8 btmtk_bluetooth_kpi;
 static int leftHciEventSize;
+/*
+ * When a search ends by itself, the chip also answers an Inquiry_Cancel (0x0402) that nobody sent. Android stops its whole Bluetooth
+ * app on an answer it didn't ask for. So count the cancels that were sent, and drop an answer without one.
+ */
+static atomic_t inquiry_cancels = ATOMIC_INIT(0);
 static int leftACLSize;
 static int btmtk_usb_state = BTMTK_USB_STATE_UNKNOWN;
 static int btmtk_fops_state = BTMTK_FOPS_STATE_UNKNOWN;
@@ -3959,7 +3964,7 @@ static void btmtk_usb_intr_complete(struct urb *urb)
 		ebf2 = event_buf[2];	/* status */
 
 		//LG WebOS
-		if (event_buf[0] != 0x13) {
+		if (event_buf[0] != 0x13 && event_buf[0] != 0x3E) {	/* 0x3E: LE, over 100 a second during a search */
 			BTUSB_INFO("%s: urb->len:%d event:0x%x 0x%x 0x%x 0x%x 0x%x", __func__,
 				urb->actual_length, event_buf[0], event_buf[1],
 				event_buf[2], event_buf[3], event_buf[4]);
@@ -3968,6 +3973,11 @@ static void btmtk_usb_intr_complete(struct urb *urb)
 		if ((urb->actual_length == 2 + ebf1) && ebf0 == 0xFF && (ebf2 == 0x50 || ebf2 == 0x51)) {
 			btmtk_usb_dispatch_event(event_buf, urb->actual_length);
 			/* should drop this packet */
+			goto intr_resub;
+		} else if (leftHciEventSize == 0 && urb->actual_length == 6 && ebf0 == 0x0E && ebf1 == 4 &&
+				event_buf[3] == 0x02 && event_buf[4] == 0x04 &&
+				atomic_dec_if_positive(&inquiry_cancels) < 0) {
+			BTUSB_INFO("%s: dropped the answer to an Inquiry_Cancel nobody sent", __func__);
 			goto intr_resub;
 #define HCE_DIS_CONN_COMPLETE  0x05
 #define HCE_SYNC_CONN_COMPLETE 0x2C
@@ -4842,6 +4852,11 @@ static ssize_t btmtk_usb_fops_write(struct file *file, const char __user *buf,
 					goto OUT;
 				}
 			}
+
+			if (copy_size == 4 && g_data->o_buf[1] == 0x02 && g_data->o_buf[2] == 0x04)
+				atomic_inc(&inquiry_cancels);
+			else if (copy_size == sizeof(reset_cmd) && !memcmp(g_data->o_buf, reset_cmd, sizeof(reset_cmd)))
+				atomic_set(&inquiry_cancels, 0);
 
 			btmtk_usb_hci_snoop_save_cmd(copy_size, &g_data->o_buf[0]);
 			retval = btmtk_usb_meta_send_data(&g_data->o_buf[0], copy_size);
