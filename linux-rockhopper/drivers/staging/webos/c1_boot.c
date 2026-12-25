@@ -8,12 +8,20 @@
  *
  * c1boot                       all of it, with the C1's addresses
  * c1_boot.screen_s=<seconds>   how long the messages stay on the screen, 0 = no messages, default 120
+ * c1_boot.keep=1               also write the messages to picture and video memory that webOS rarely uses. If the restart leaves
+ *                              it alone they can be read there from webOS (tv/diag/keep.c)
+ * c1_boot.limit_s=<seconds>    restart the TV after this time, back to webOS. For tries with nobody at the TV. 0 = never,
+ *                              also later through /sys/module/c1_boot/parameters/limit_s
  * c1boot=<micom>,<watchdog>,<picture 1>,<picture 2>   other addresses, for tests in the emulator. 0 = leave out
  *
  * Micom request as in LG's ucom_o20_func.c: length and type, a counting number, the command (0xc0 = "anything new?").
  *
  * SPDX-License-Identifier: GPL-2.0
  */
+#include <linux/mm.h>
+#include <linux/notifier.h>
+#include <linux/slab.h>
+#include <linux/vmalloc.h>
 #include <linux/console.h>
 #include <linux/delay.h>
 #include <linux/font.h>
@@ -21,6 +29,7 @@
 #include <linux/io.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
+#include <linux/reboot.h>
 #include <linux/spinlock.h>
 #include <linux/timer.h>
 
@@ -42,6 +51,8 @@ static unsigned long addr[4] = { 0xf0004000, 0xfd200000, 0x57418000, 0x56c00000 
 static bool wanted;
 static unsigned int screen_s = 120;
 module_param(screen_s, uint, 0444);
+static unsigned int limit_s;
+module_param(limit_s, uint, 0644);
 
 /* ---- micom ---- */
 static void __iomem *micom;
@@ -94,6 +105,25 @@ void c1_boot_micom_stop(void)
 	micom_ours = false;
 	spin_unlock_irqrestore(&micom_lock, flags);
 	pr_info("c1boot: micom goes to LG's driver, asked %u times, %u without answer\n", asked, no_answer);
+}
+
+/* picture and video memory counts as normal memory for this kernel, ioremap refuses that */
+static void __iomem *map_mem(phys_addr_t at, size_t size)
+{
+	unsigned int i, n = PAGE_ALIGN(size) >> PAGE_SHIFT;
+	struct page **pages;
+	void *v;
+
+	if (!pfn_valid(at >> PAGE_SHIFT))
+		return ioremap_wc(at, size);
+	pages = kmalloc_array(n, sizeof(*pages), GFP_KERNEL);
+	if (!pages)
+		return NULL;
+	for (i = 0; i < n; i++)
+		pages[i] = pfn_to_page((at >> PAGE_SHIFT) + i);
+	v = vmap(pages, n, VM_MAP, pgprot_writecombine(PAGE_KERNEL));
+	kfree(pages);
+	return (void __iomem *)v;
 }
 
 /* ---- messages on the screen ---- */
@@ -166,6 +196,104 @@ static struct console screen_console = {
 	.index = -1,
 };
 
+/* ---- messages in memory ---- */
+#define KEEP_SIZE	(256 * 1024)
+static unsigned long keep_at[] = { 0x5e900000, 0x5e800000, 0x5e700000, 0x5d000000, 0x53800000, 0x54400000, 0x52000000 };
+static bool keep;
+module_param(keep, bool, 0444);
+module_param_array(keep_at, ulong, NULL, 0444);
+static u8 __iomem *keep_mem[ARRAY_SIZE(keep_at)];
+static u32 keep_len;
+
+static void keep_write(struct console *con, const char *s, unsigned int n)
+{
+	int i;
+
+	n = min_t(u32, n, KEEP_SIZE - 16 - keep_len);
+	if (!n)
+		return;
+	for (i = 0; i < ARRAY_SIZE(keep_at); i++)
+		if (keep_mem[i])
+			memcpy_toio(keep_mem[i] + 16 + keep_len, s, n);
+	keep_len += n;
+	wmb();
+	for (i = 0; i < ARRAY_SIZE(keep_at); i++)
+		if (keep_mem[i])
+			__raw_writel(keep_len, keep_mem[i] + 8);
+	wmb();
+}
+
+static struct console keep_console = {
+	.name = "c1keep",
+	.write = keep_write,
+	.flags = CON_PRINTBUFFER | CON_ENABLED | CON_ANYTIME,
+	.index = -1,
+};
+
+static void __init keep_init(void)
+{
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(keep_at); i++) {
+		keep_mem[i] = keep_at[i] ? map_mem(keep_at[i], KEEP_SIZE) : NULL;
+		if (!keep_mem[i])
+			continue;
+		memset_io(keep_mem[i], 0, KEEP_SIZE);
+		memcpy_toio(keep_mem[i], "C1KEEP01", 8);
+	}
+	register_console(&keep_console);
+}
+
+/* ---- tell the crashed step by time ---- */
+/*
+ * c1_boot.tell=1, 10 or 100: at a panic wait 4 s for each count of that digit of the number of the last started initcall
+ * (place in __initcall_start.., 999: the start was finished) before the restart. For when no log gets out at all.
+ */
+static int tell;
+module_param(tell, int, 0444);
+initcall_t c1_boot_step;
+extern initcall_t __initcall_start[], __initcall_end[];
+static int step_count;
+static initcall_t *steps;
+
+static int tell_panic(struct notifier_block *nb, unsigned long e, void *msg)
+{
+	int i, n = 999;
+
+	if (system_state != SYSTEM_RUNNING && steps)
+		for (i = 0; i < step_count; i++)
+			if (steps[i] == c1_boot_step)
+				n = i;
+	pr_emerg("c1boot: last step %d, %pf\n", n, c1_boot_step);
+	for (i = n / tell % 10 * 40; i > 0; i--) {
+		if (micom)
+			micom_ask();
+		mdelay(100);
+	}
+	return NOTIFY_DONE;
+}
+static struct notifier_block tell_nb = { .notifier_call = tell_panic, .priority = INT_MAX };
+
+static void __init tell_init(void)
+{
+	step_count = __initcall_end - __initcall_start;
+	steps = kmemdup(__initcall_start, step_count * sizeof(*steps), GFP_KERNEL);
+	atomic_notifier_chain_register(&panic_notifier_list, &tell_nb);
+}
+
+/* ---- time limit ---- */
+static void limit(unsigned long unused);
+static DEFINE_TIMER(limit_timer, limit, 0, 0);
+
+static void limit(unsigned long unused)
+{
+	if (limit_s && time_after_eq(jiffies, (unsigned long)INITIAL_JIFFIES + limit_s * HZ)) {
+		pr_emerg("c1boot: time is up, restarting\n");
+		emergency_restart();
+	}
+	mod_timer(&limit_timer, jiffies + HZ);
+}
+
 /* ---- start ---- */
 static int __init c1boot_param(char *s)
 {
@@ -188,6 +316,8 @@ static int __init c1_boot_init(void)
 
 	if (!wanted)
 		return 0;
+	if (limit_s)
+		limit(0);
 	if (addr[0])
 		micom = ioremap(addr[0], 0x1000);
 	if (micom) {
@@ -209,11 +339,15 @@ static int __init c1_boot_init(void)
 			iounmap(w);
 		}
 	}
+	if (tell > 0)
+		tell_init();
+	if (keep)
+		keep_init();
 	if (screen_s) {
 		screen_end = jiffies + screen_s * HZ;
 		for (i = 0; i < 2; i++) {
 			if (addr[2 + i])
-				pic[i] = ioremap_wc(addr[2 + i], PIC_SIZE);
+				pic[i] = map_mem(addr[2 + i], PIC_SIZE);
 			if (pic[i])
 				memset_io(pic[i], 0, PIC_SIZE);
 		}

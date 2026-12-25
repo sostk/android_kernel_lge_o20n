@@ -33,6 +33,9 @@
 ----------------------------------------------------------------------------------------*/
 #include <linux/mm.h>		// si_meminfo()
 #include <linux/spinlock.h>
+#include <linux/fs.h>
+#include <linux/init.h>
+#include <linux/proc_fs.h>
 
 #include "base_drv.h"
 
@@ -117,7 +120,7 @@ static void	BASE_ProbeChipRev(void);
  * if global link mode, this device calls all init function of each module.
  *
 */
-int BASE_Init(void)
+static int kdrv_start_all(void)
 {
 	OS_CORE_Init(); 		/* initialize OS framework */
 	BASE_ProbeChipRev();	/* read chip info */
@@ -132,6 +135,41 @@ int BASE_Init(void)
 
 	BASE_PROC_Init();		/* initialize base module proc */
 	return 0;
+}
+
+/*
+ * "kdrv_hold" in the boot line: don't start LG's drivers with the kernel but when somebody writes to /proc/kdrv_start.
+ * To catch the messages of a driver that hangs: USB and a log on the stick can be ready before.
+ */
+static bool kdrv_hold;
+
+static int __init kdrv_hold_param(char *s)
+{
+	kdrv_hold = true;
+	return 0;
+}
+early_param("kdrv_hold", kdrv_hold_param);
+
+static ssize_t kdrv_start_write(struct file *f, const char __user *u, size_t n, loff_t *pos)
+{
+	if (kdrv_hold) {
+		kdrv_hold = false;
+		pr_info("kdrv: starting LG's drivers now\n");
+		kdrv_start_all();
+		pr_info("kdrv: all started\n");
+	}
+	return n;
+}
+static const struct file_operations kdrv_start_fops = { .write = kdrv_start_write };
+
+int BASE_Init(void)
+{
+	if (kdrv_hold) {
+		proc_create("kdrv_start", 0200, NULL, &kdrv_start_fops);
+		pr_info("kdrv: LG's drivers wait for /proc/kdrv_start\n");
+		return 0;
+	}
+	return kdrv_start_all();
 }
 
 /**

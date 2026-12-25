@@ -787,6 +787,8 @@ static int __init_or_module do_one_initcall_debug(initcall_t fn)
 	return ret;
 }
 
+extern initcall_t c1_boot_step;
+
 int __init_or_module do_one_initcall(initcall_t fn)
 {
 	int count = preempt_count();
@@ -795,6 +797,7 @@ int __init_or_module do_one_initcall(initcall_t fn)
 
 	if (initcall_blacklisted(fn))
 		return -EPERM;
+	c1_boot_step = fn;
 
 	if (initcall_debug)
 		ret = do_one_initcall_debug(fn);

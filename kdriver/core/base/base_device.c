@@ -350,6 +350,7 @@ void		BASE_DEV_PreInit	( void )
 
 	for ( i=0; i< num_devices; i++ )
 	{
+		pr_info("kdrv: prepare %d of %d, %pf\n", i + 1, num_devices - 1, g_device_init_table[i].InitModule);
 		if ( g_device_init_table[i].CfgModule) g_device_init_table[i].CfgModule();
 	}
 }
@@ -361,6 +362,7 @@ void		BASE_DEV_Init	( void )
 
 	for ( i=0; i< num_devices; i++ )
 	{
+		pr_info("kdrv: start %d of %d, %pf\n", i + 1, num_devices - 1, g_device_init_table[i].InitModule);
 		if ( g_device_init_table[i].InitModule ) g_device_init_table[i].InitModule();
 	}
 }
