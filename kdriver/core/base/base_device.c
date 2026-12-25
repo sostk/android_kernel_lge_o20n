@@ -355,6 +355,27 @@ void		BASE_DEV_PreInit	( void )
 	}
 }
 
+/*
+ * Drivers that are left out, comma between the names. The tuner (DEMOD): after a kexec it still runs from webOS and may raise its
+ * interrupt before the driver is ready. DEMOD_L1_IPC_Handler then returns without clearing it, it comes again at once, forever, and
+ * the TV hangs until the micom resets it. Android has no use for the tuner.
+ */
+static char *kdrv_skip = "DEMOD_Init";
+module_param(kdrv_skip, charp, 0444);
+
+static bool kdrv_skipped(void *init)
+{
+	char name[64], *p = kdrv_skip;
+	int n = scnprintf(name, sizeof(name), "%pf", init);
+
+	while (p && (p = strstr(p, name)) != NULL) {
+		if ((p == kdrv_skip || p[-1] == ',') && (p[n] == ',' || !p[n]))
+			return true;
+		p += n;
+	}
+	return false;
+}
+
 extern void c1_boot_flush(void);	/* c1_boot.disk=1: the message above is on the USB drive before the driver starts */
 void		BASE_DEV_Init	( void )
 {
@@ -363,6 +384,10 @@ void		BASE_DEV_Init	( void )
 
 	for ( i=0; i< num_devices; i++ )
 	{
+		if (g_device_init_table[i].InitModule && kdrv_skipped(g_device_init_table[i].InitModule)) {
+			pr_info("kdrv: left out %d of %d, %pf\n", i + 1, num_devices - 1, g_device_init_table[i].InitModule);
+			continue;
+		}
 		pr_info("kdrv: start %d of %d, %pf\n", i + 1, num_devices - 1, g_device_init_table[i].InitModule);
 		c1_boot_flush();
 		if ( g_device_init_table[i].InitModule ) g_device_init_table[i].InitModule();
