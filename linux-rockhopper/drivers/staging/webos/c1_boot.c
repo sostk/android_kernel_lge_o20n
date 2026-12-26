@@ -8,7 +8,7 @@
  *
  * c1boot                       all of it, with the C1's addresses
  * c1_boot.screen_s=<seconds>   how long the messages stay on the screen, 0 = no messages, default 120
- * c1_boot.keep=1               also write the messages to picture and video memory that webOS rarely uses. If the restart leaves
+ * c1_boot.keep=1               also write the messages to video encoder and JPEG memory that webOS rarely uses. If the restart leaves
  *                              it alone they can be read there from webOS (tv/diag/keep.c)
  * c1_boot.limit_s=<seconds>    restart the TV after this time, back to webOS. For tries with nobody at the TV. 0 = never,
  *                              also later through /sys/module/c1_boot/parameters/limit_s
@@ -212,9 +212,10 @@ static struct console screen_console = {
 
 /* ---- messages in memory ---- */
 #define KEEP_SIZE	(256 * 1024)
-/* only memory that is set aside for video encoder, JPEG and video decoder. Not the parts with "CMA ... enabled" in the log: there
- * the kernel also puts programs, and this would write over them */
-static unsigned long keep_at[] = { 0x5e900000, 0x5e800000, 0x53800000, 0x54400000 };
+/* only memory that is set aside for the video encoder and JPEG. Not the parts with "CMA ... enabled" in the log: there the kernel
+ * also puts programs, and this would write over them. Not the video decoder's (0x53800000, 0x54400000) either: the messages landed
+ * in its input and damaged the first picture */
+static unsigned long keep_at[] = { 0x5e900000, 0x5e800000 };
 static bool keep;
 module_param(keep, bool, 0444);
 module_param_array(keep_at, ulong, NULL, 0444);

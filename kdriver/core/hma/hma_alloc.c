@@ -199,6 +199,7 @@
  * 수 있다.
  */
 
+#include <asm/cacheflush.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/slab.h>
@@ -475,6 +476,12 @@ static int _get_cma(struct hma_pool *pool, phys_addr_t addr, int size)
 	if (ret < 0)
 		error("failed to allocate CMA(%s). %pap, %d\n",
 		      pool->name, &addr, size);
+	else if (!PageHighMem(phys_to_page(addr)))
+		/*
+		 * Android used these pages until now, and the CPU cache can still hold what it wrote. Written out later, that would
+		 * land on top of the decoder's pictures.
+		 */
+		__dma_flush_range(phys_to_virt(addr), phys_to_virt(addr) + size);
 	mutex_unlock(&cma_mutex);
 
 	if (unlikely(enable_profiling)) {

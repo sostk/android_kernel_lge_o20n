@@ -1,3 +1,5 @@
+#include <linux/module.h>
+#include <linux/string.h>
 
 #include "hma_alloc.h"
 
@@ -6,6 +8,18 @@
 
 #define LOG_NAME vdec_hma
 #include "log.h"
+
+/*
+ * Where the decoder's pictures go. LG's "vpb" is for copy protected video, the chip lets neither the CPU nor the graphics chip read it.
+ * Android shows the pictures itself, so they go to LG's area for ordinary pictures, "photofb" (192 MB). There is no protected video here.
+ */
+static char *picture_pool = "photofb";
+module_param(picture_pool, charp, 0444);
+
+static const char *real_pool(const char *pool)
+{
+	return pool && !strcmp(pool, "vpb") ? picture_pool : pool;
+}
 
 int ipc_hma_alloc_vdec(unsigned int *priv, unsigned int *arg, int size)
 {
@@ -27,7 +41,7 @@ int ipc_hma_alloc_dpb(unsigned int *priv, unsigned int *arg, int size)
 {
 	phys_addr_t a;
 
-	a = hma_alloc_user("vpb", arg[0], arg[1], "vdec_mcu");
+	a = hma_alloc_user(real_pool("vpb"), arg[0], arg[1], "vdec_mcu");
 	log_info("vdec_alloc_dpb size:%d(align:%x), ret %pap\n", arg[0], arg[1],
 			 &a);
 	if (!a) {
@@ -35,7 +49,7 @@ int ipc_hma_alloc_dpb(unsigned int *priv, unsigned int *arg, int size)
 		return 0;
 	}
 
-	append_hmalist("vpb", a);
+	append_hmalist(real_pool("vpb"), a);
 
 	return (int)a;
 }
@@ -79,6 +93,7 @@ int ipc_hma_alloc_pool(unsigned int *priv, unsigned int *_arg, int size)
 		pool = NULL;
 	if (!*name)
 		name = NULL;
+	pool = real_pool(pool);
 
 	a = hma_alloc_user(pool, arg[0], arg[1], name);
 	log_info("vdec_alloc_pool pool:%s, "
@@ -107,8 +122,8 @@ int ipc_hma_free_vdec(unsigned int *priv, unsigned int *arg, int size)
 int ipc_hma_free_dpb(unsigned int *priv, unsigned int *arg, int size)
 {
 	log_info("vdec_free_dpb %x\n", arg[0]);
-	remove_hmalist("vpb", arg[0]);
-	hma_free("vpb", arg[0]);
+	remove_hmalist(real_pool("vpb"), arg[0]);
+	hma_free(real_pool("vpb"), arg[0]);
 
 	return 0;
 }
@@ -119,7 +134,7 @@ int ipc_hma_free_pool(unsigned int *priv, unsigned int *arg, int size)
 	uint8_t *p;
 
 	p = (uint8_t *)&arg[1];
-	pool = p;
+	pool = real_pool(p);
 
 	log_info("vdec_free_pool pool:%s, %x\n", pool, arg[0]);
 	remove_hmalist(pool, arg[0]);
