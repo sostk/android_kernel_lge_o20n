@@ -151,10 +151,6 @@ module_param_named( fbdev_vsync_auto_tune, g_fbdev_use_vsync_auto_tune, int, 064
 /* multiply vsync-wait timeout for debug/test */
 static int			g_fbdev_vsync_cnt_on_flip = 1;
 module_param_named( fbdev_vsync_cnt_on_flip, g_fbdev_vsync_cnt_on_flip, int, 0644 );
-/* so many refreshes (120 Hz) more until a new picture counts as shown. If it is set just before a refresh, the display takes it only
- * at the next one, and whoever draws into the old picture before that is seen as a scrambled line */
-static int			g_fbdev_flip_extra = 1;
-module_param_named( fbdev_flip_extra, g_fbdev_flip_extra, int, 0644 );
 
 /* if enable, unncessary vsync-wait is disabled when image on the front buffer is updated */
 static int			g_fbdev_use_flip_check	= 1;
@@ -434,14 +430,6 @@ int	FBDEV_FlipFBImage( int fb_dev_id, LX_FBDEV_FB_IMAGE_T* fb_screen, BOOLEAN b_
 	if ( b_vsync_wait == TRUE && wctx->status.b_osd_hdr_write == TRUE && b_free_run == FALSE )
 	{
 		FBDEV_WaitVSync( fb_dev_id, wctx->vsync_cnt_on_flip );
-
-		if (fb_dev_id == LX_FBDEV_ID_OSD0 && g_fbdev_flip_extra > 0 && g_fbdev_cfg->b_use_irq)
-		{
-			UINT32 from = READ_ONCE(g_fbdev_vsync_counter);
-
-			(void)wait_event_interruptible_timeout(g_fbdev_vsync_wq,
-				(UINT32)READ_ONCE(g_fbdev_vsync_counter) - from >= (UINT32)g_fbdev_flip_extra, msecs_to_jiffies(40));
-		}
 	}
 
 	if (b_hdr_update)
@@ -2452,7 +2440,6 @@ int FBDEV_SyncWithVsync(void)
 	if (++g_fbdev_vsync_counter % g_fbdev_vsync_cnt_on_flip)
 	{
 		FBDEV_VSYNC_DEBUG("<isr> fake vsync (%d)\n", g_fbdev_vsync_counter);
-		if (g_fbdev_flip_extra > 0) wake_up_interruptible_all(&g_fbdev_vsync_wq);
 		return 0;
 	}
 	else
