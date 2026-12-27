@@ -17,6 +17,7 @@
 #include <linux/input.h>
 #include <linux/jiffies.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/spinlock.h>
 #include <linux/workqueue.h>
 
@@ -338,6 +339,26 @@ static int lgmagic_raw_event(struct hid_device *hdev, struct hid_report *report,
 	return 0;
 }
 
+/* For the settings app: "name|firmware|battery" of the remote that is connected, or nothing. The
+ * battery is LG's number, webOS asks for new ones below 36. */
+static struct lgmagic *connected;
+static DEFINE_MUTEX(connected_lock);
+
+static int remote_get(char *buf, const struct kernel_param *kp)
+{
+	int n = 0;
+
+	mutex_lock(&connected_lock);
+	if (connected)
+		n = snprintf(buf, PAGE_SIZE, "%s|%u.%u.%u.%u|%u", connected->hdev->name,
+			     connected->version[0], connected->version[1], connected->version[2],
+			     connected->version[3], connected->battery);
+	mutex_unlock(&connected_lock);
+	return n;
+}
+static const struct kernel_param_ops remote_ops = { .get = remote_get };
+module_param_cb(remote, &remote_ops, NULL, 0444);
+
 static ssize_t firmware_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
 	struct lgmagic *m = dev_get_drvdata(dev);
@@ -407,6 +428,9 @@ static int lgmagic_probe(struct hid_device *hdev, const struct hid_device_id *id
 	ret = hid_hw_open(hdev);
 	if (ret)
 		goto remove;
+	mutex_lock(&connected_lock);
+	connected = m;
+	mutex_unlock(&connected_lock);
 	schedule_delayed_work(&m->setup, HZ / 2);
 	hid_info(hdev, "Magic Remote \"%s\"\n", hdev->name);
 	return 0;
@@ -421,6 +445,10 @@ static void lgmagic_remove(struct hid_device *hdev)
 {
 	struct lgmagic *m = hid_get_drvdata(hdev);
 
+	mutex_lock(&connected_lock);
+	if (connected == m)
+		connected = NULL;
+	mutex_unlock(&connected_lock);
 	m->closing = true;
 	cancel_delayed_work_sync(&m->setup);
 	sysfs_remove_group(&hdev->dev.kobj, &lgmagic_group);
