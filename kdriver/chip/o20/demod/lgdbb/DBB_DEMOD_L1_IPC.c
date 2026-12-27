@@ -46,6 +46,7 @@
 
 #include <linux/kthread.h>
 #include <linux/delay.h>
+#include <linux/irq.h>
 #include <linux/spinlock.h>
 
 #include "os_util.h"
@@ -498,6 +499,10 @@ int DEMOD_L1_IPC_Handler (LX_DEMOD_L1_Context * core) {
 
 	if (core->ipc->init_done == 0) {
 		DEMOD_ERROR("not yet initialized IPC\n");
+#if (DEMOD_PLATFORM == DEMOD_PLATFORM_KDRV)
+		/* the line stays high until it is cleared, without this the interrupt comes again forever */
+		DEMOD_L1_IPC_Clear(core);
+#endif
 		return -ERROR_DEMOD_FW_INIT;
 	}
 
@@ -655,16 +660,19 @@ int DEMOD_L1_IPC_Init(LX_DEMOD_L1_Context * core) {
 		return RET_ERROR;;
 #endif
 
+		/* after a kexec the tuner still runs from webOS: stay off until DEMOD_L1_IPC_Enable, and drop what it has raised */
+		irq_set_status_flags(_ipc_irq, IRQ_NOAUTOEN);
+		DEMOD_L1_IPC_Clear(core);
+
 		/* request_irq from mcu */
 		err = request_irq(_ipc_irq , (irq_handler_t)_DBB_DEMOD_L1_IPC_IRQ_Handler, IRQF_TRIGGER_HIGH, "demod_ipc", (void *)core);
 
 		if (err) {
 			DEMOD_ERROR("error (%d) whilre request_irq (%d)\n", err, _ipc_irq);
-			free_irq(_ipc_irq, NULL);
+			_ipc_irq = -1;
 			return err;
 		}
 
-		disable_irq(_ipc_irq);
 		DEMOD_DEBUG("request_irq done\n");
 	}
 #endif
