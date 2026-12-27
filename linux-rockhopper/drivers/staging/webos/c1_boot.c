@@ -12,12 +12,17 @@
  *                              it alone they can be read there from webOS (tv/diag/keep.c)
  * c1_boot.limit_s=<seconds>    restart the TV after this time, back to webOS. For tries with nobody at the TV. 0 = never,
  *                              also later through /sys/module/c1_boot/parameters/limit_s
+ *                              With a limit the chip's own watchdog runs too: when the kernel hangs so badly that the limit does not
+ *                              work, it restarts the TV after about 20 seconds
+ * c1_boot.hang_s=<seconds>     to test that: from then on nobody looks after the watchdog and the limit does nothing
  * c1_boot.disk=1               also write the messages to the USB drive from the moment the kernel sees it, straight to unused sectors
  *                              in front of the first partition (only if that is called c1_boot). Survives everything. LG's drivers
  *                              wait until "kdrv: start ..." is written, so the last line tells where it stopped. All messages, also
  *                              the ones the console leaves out. The first 128 KB stay, the rest goes round. Read sectors 1024 to
  *                              2047: from the first empty 4 KB page after 128 KB to the end comes before what is in front of it
  * c1_boot.trace=<n>           with c1_boot.disk=1: also write the next n start functions, each before it runs. Slower
+ * c1_boot.memwatch=<MB>        fill so much free memory with a pattern at the start, look at it every 5 seconds and tell who changed it:
+ *                              finds parts of the TV that webOS started and that still write into memory. Only for tests
  * c1boot=<micom>,<watchdog>,<picture 1>,<picture 2>   other addresses, for tests in the emulator. 0 = leave out
  *
  * Micom request as in LG's ucom_o20_func.c: length and type, a counting number, the command (0xc0 = "anything new?").
@@ -25,6 +30,7 @@
  * SPDX-License-Identifier: GPL-2.0
  */
 #include <linux/bio.h>
+#include <linux/clk.h>
 #include <linux/blkdev.h>
 #include <linux/ioprio.h>
 #include <linux/kmsg_dump.h>
@@ -43,9 +49,11 @@
 #include <linux/io.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
+#include <linux/of.h>
 #include <linux/reboot.h>
 #include <linux/spinlock.h>
 #include <linux/timer.h>
+#include <asm/cacheflush.h>
 
 #define fontdata_8x16 c1_boot_fontdata
 #define font_vga_8x16 c1_boot_font
@@ -464,16 +472,83 @@ static void __init tell_init(void)
 	atomic_notifier_chain_register(&panic_notifier_list, &tell_nb);
 }
 
+/* ---- the chip's watchdog (ARM SP805) ----
+ * Counts down from "load" two times, the first end gives an interrupt (nobody listens), the second one resets the chip.
+ */
+#define WDOG_S		20
+static void __iomem *wdog;
+static u32 wdog_load;
+
+static void wdog_set(int control)
+{
+	writel(0x1acce551, wdog + 0xc00);
+	writel(wdog_load, wdog);
+	writel(1, wdog + 0xc);		/* the interrupt of a first end is forgotten */
+	if (control >= 0)
+		writel(control, wdog + 8);
+	writel(0, wdog + 0xc00);
+	readl(wdog + 0xc00);
+}
+
+/* its clock is not known, so it is measured. Interrupt only (1), that can not reset anything */
+static void __init wdog_start(void)
+{
+	u32 a, b, hz;
+
+	wdog_load = 0xffffffff;
+	wdog_set(1);
+	a = readl(wdog + 4);
+	mdelay(10);
+	b = readl(wdog + 4);
+	hz = (a - b) * 100;
+	if (b >= a || hz < 10000) {
+		pr_err("c1boot: the watchdog does not count (%08x %08x), not used\n", a, b);
+		wdog_set(0);
+		iounmap(wdog);
+		wdog = NULL;
+		return;
+	}
+	wdog_load = min_t(u64, (u64)hz * WDOG_S / 2, 0xffffffff);
+	wdog_set(3);
+	pr_info("c1boot: watchdog with %u Hz restarts the TV %u s after a hang\n", hz, (u32)div_u64((u64)wdog_load * 2, hz));
+}
+
+/* clocks that nobody asked for are switched off at the end of the start */
+static int __init wdog_clock(void)
+{
+	struct device_node *n = wdog ? of_find_compatible_node(NULL, NULL, "arm,sp805") : NULL;
+	struct clk *c = n ? of_clk_get(n, 0) : NULL;
+
+	if (wdog && (IS_ERR_OR_NULL(c) || clk_prepare_enable(c)))
+		pr_warn("c1boot: no clock for the watchdog\n");
+	of_node_put(n);
+	return 0;
+}
+late_initcall(wdog_clock);
+
 /* ---- time limit ---- */
+static unsigned int hang_s;
+module_param(hang_s, uint, 0444);
 static void limit(unsigned long unused);
 static DEFINE_TIMER(limit_timer, limit, 0, 0);
 
+static bool past(unsigned int s)
+{
+	return s && time_after_eq(jiffies, (unsigned long)INITIAL_JIFFIES + s * HZ);
+}
+
 static void limit(unsigned long unused)
 {
-	if (limit_s && time_after_eq(jiffies, (unsigned long)INITIAL_JIFFIES + limit_s * HZ)) {
+	if (past(hang_s)) {
+		pr_emerg("c1boot: hang_s, now only the watchdog is left\n");
+		return;
+	}
+	if (past(limit_s)) {
 		pr_emerg("c1boot: time is up, restarting\n");
 		emergency_restart();
 	}
+	if (wdog)
+		wdog_set(-1);
 	mod_timer(&limit_timer, jiffies + HZ);
 }
 
@@ -499,8 +574,6 @@ static int __init c1_boot_init(void)
 
 	if (!wanted)
 		return 0;
-	if (limit_s)
-		limit(0);
 	if (addr[0])
 		micom = ioremap(addr[0], 0x1000);
 	if (micom) {
@@ -519,9 +592,16 @@ static int __init c1_boot_init(void)
 			pr_info("c1boot: watchdog control was %x\n", readl(w + 8));
 			writel(0x1acce551, w + 0xc00);
 			writel(0, w + 8);
-			iounmap(w);
+			if (limit_s) {
+				wdog = w;
+				wdog_start();
+			} else {
+				iounmap(w);
+			}
 		}
 	}
+	if (limit_s)
+		limit(0);
 	if (tell > 0)
 		tell_init();
 	if (keep)
@@ -542,3 +622,67 @@ static int __init c1_boot_init(void)
 	return 0;
 }
 early_initcall(c1_boot_init);
+
+/* ---- memwatch: does something write into memory that nobody uses? ---- */
+static unsigned int memwatch;
+module_param(memwatch, uint, 0444);
+#define WATCH_ORDER	(MAX_ORDER - 1)
+#define WATCH_BYTES	(PAGE_SIZE << WATCH_ORDER)
+#define WATCH_WORD	0xa5a5a5a5a5a5a5a5ULL
+static u64 **watched;
+static unsigned int watched_n;
+
+static int memwatch_thread(void *unused)
+{
+	unsigned int told = 0, round, n, k;
+
+	for (round = 1; !kthread_should_stop(); round++) {
+		unsigned int found = 0;
+
+		for (n = 0; n < watched_n; n++) {
+			u64 *w = watched[n];
+
+			__flush_dcache_area(w, WATCH_BYTES);	/* clean lines go away, what follows comes from the memory itself */
+			for (k = 0; k < WATCH_BYTES / 8; k++) {
+				if (likely(w[k] == WATCH_WORD))
+					continue;
+				if (told++ < 400)
+					pr_err("memwatch: %pa is %016llx, %*pE\n", &(phys_addr_t){ virt_to_phys(w + k) }, w[k], 8, w + k);
+				found++;
+				w[k] = WATCH_WORD;
+			}
+			__flush_dcache_area(w, WATCH_BYTES);
+			cond_resched();
+		}
+		pr_err("memwatch: round %u, %u words changed\n", round, found);
+		msleep(5000);
+	}
+	return 0;
+}
+
+static int __init memwatch_start(void)
+{
+	unsigned int most = (memwatch << 20) / WATCH_BYTES, k;
+	phys_addr_t low = ~(phys_addr_t)0, high = 0;
+
+	if (!memwatch)
+		return 0;
+	watched = kcalloc(most, sizeof(*watched), GFP_KERNEL);
+	while (watched && watched_n < most) {
+		u64 *w = (u64 *)__get_free_pages(GFP_KERNEL | __GFP_NOWARN | __GFP_NORETRY, WATCH_ORDER);
+
+		if (!w)
+			break;
+		for (k = 0; k < WATCH_BYTES / 8; k++)
+			w[k] = WATCH_WORD;
+		__flush_dcache_area(w, WATCH_BYTES);
+		low = min(low, virt_to_phys(w));
+		high = max(high, virt_to_phys(w) + WATCH_BYTES);
+		watched[watched_n++] = w;
+	}
+	pr_err("memwatch: %lu MB between %pa and %pa\n", (watched_n * WATCH_BYTES) >> 20, &low, &high);
+	if (watched_n)
+		kthread_run(memwatch_thread, NULL, "c1-memwatch");
+	return 0;
+}
+core_initcall(memwatch_start);
