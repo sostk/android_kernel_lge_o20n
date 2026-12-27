@@ -255,6 +255,9 @@ static int v4l2_vsc_get_fwopt(void)
 	return pqefw;
 }
 
+static int c1_de_keep;	/* lg1k.de_keep=1 */
+module_param_named(de_keep, c1_de_keep, int, 0644);
+
 #define FW_PATH_LENGTH 	64
 static int vsc_download_fw_bin(int index)
 {
@@ -342,6 +345,12 @@ int v4l2_vsc_download_fw(void)
 	int skip_bin_dl;
 	UINT32 max_num = 1;
 	LX_DE_FW_DWLD_T de_fw_opt;
+
+	/* After a kexec the MCU still runs, with the same firmware and memory map. Loading it again only breaks it. */
+	if (c1_de_keep && DE_HAL_IPCisAlive()) {
+		DE_IO_NOTI_BACKUP("the MCU already runs, its firmware is kept\n");
+		return RET_OK;
+	}
 
 	ret = DE_HAL_FW_GetMaxNum(&max_num);
 
