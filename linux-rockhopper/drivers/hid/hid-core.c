@@ -2629,6 +2629,11 @@ int hid_add_device(struct hid_device *hdev)
 	 */
 	if (hid_ignore_special_drivers) {
 		hdev->group = HID_GROUP_GENERIC;
+	} else if (IS_ENABLED(CONFIG_HID_LGMAGIC) && hdev->bus == BUS_BLUETOOTH &&
+		   ((hdev->vendor == 0x000f && hdev->product == 0x3412) ||
+		    !strncmp(hdev->name, "LGE MR", 6))) {
+		/* LG's Magic Remotes, the older ones are only alike by name */
+		hdev->group = HID_GROUP_LGMAGIC;
 	} else if (!hdev->group &&
 		   !hid_match_id(hdev, hid_have_special_driver)) {
 		ret = hid_scan_report(hdev);

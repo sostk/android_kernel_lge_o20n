@@ -537,6 +537,13 @@ config HID_MULTITOUCH
 	  To compile this driver as a module, choose M here: the
 	  module will be called hid-multitouch.
 
+config HID_LGMAGIC
+	tristate "LG Magic Remote"
+	depends on HID
+	---help---
+	Buttons, wheel and pointer of the remote that comes with LG's TVs, over
+	Bluetooth (MR19 to MR25).
+
 config HID_NTRIG
 	tristate "N-Trig touch screen"
 	depends on USB_HID
