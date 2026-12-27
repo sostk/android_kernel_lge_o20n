@@ -186,6 +186,11 @@ IOCTL list for osd device.
 #define FBDEV_IOW_SET_PIVOT_CTRL		_IOW( FBDEV_IOC_MAGIC, FBDEV_IOC_IDX(46), LX_FBDEV_PIVOT_CTRL_T )
 
 
+/* Android: memory for the screen that the GPU draws into. The first returns a dma-buf file descriptor, the argument is the
+ * size in bytes. The second shows such a buffer and returns when it is on the screen */
+#define FBDEV_IO_SCREENBUF_ALLOC		_IO( FBDEV_IOC_MAGIC, FBDEV_IOC_IDX(60))
+#define FBDEV_IOW_SCREENBUF_FLIP		_IOW( FBDEV_IOC_MAGIC, FBDEV_IOC_IDX(61), LX_FBDEV_SCREENBUF_FLIP_T )
+
 #define FBDEV_IOC_MAXNR					256
 /** @} */
 
@@ -582,6 +587,17 @@ typedef struct
 //	UINT8				pixel_fmt;	 	/**< pixel format - not used. ARGB only */
 }
 LX_FBDEV_FB_IMAGE_T;
+
+/** see FBDEV_IOW_SCREENBUF_FLIP */
+typedef struct
+{
+	SINT32				fd;			/**< from FBDEV_IO_SCREENBUF_ALLOC */
+	UINT32				stride;		/**< bytes from row to row, 32 bit pixels */
+#define LX_FBDEV_SCREENBUF_RGBA			0x1	/* red in the first byte, not blue */
+#define LX_FBDEV_SCREENBUF_SEE_THROUGH	0x2	/* the video behind shows where alpha says so */
+	UINT32				flags;
+}
+LX_FBDEV_SCREENBUF_FLIP_T;
 
 
 /** user controlled flip context

@@ -68,6 +68,7 @@
 #include "fbdev_impl.h"
 #include "fbdev_hw.h"
 #include "fbdev_hal.h"
+#include "fbdev_screenbuf.h"
 #include "hma_alloc.h"
 #include "os_util.h"
 
@@ -786,7 +787,20 @@ static int FBDEV_pan_display (struct fb_var_screeninfo* var, struct fb_info* fbi
 		}
 #endif /* USE_FBDEV_USER_FLIP_HANDLER */
 
+		/* back from a picture in the GPU's memory to the normal framebuffer */
+		if (fb_dev_id == LX_FBDEV_ID_OSD0 && FBDEV_ScreenBufIsShown())
+		{
+			wctx->pixel.global_alpha_en = cfg->fb[fb_dev_id].b_use_global_alpha;
+			FBDEV_O20_CMN_SetRGBA( fb_dev_id, FALSE );
+		}
+
 		rc = FBDEV_FlipFBImage( fb_dev_id, &fb_screen, b_free_run );
+
+		/* without the wait for the vsync the old picture can still be on the screen: keep it then */
+		if (fb_dev_id == LX_FBDEV_ID_OSD0 && rc == RET_OK && !b_free_run)
+		{
+			FBDEV_ScreenBufShown( NULL );
+		}
 
 		if (fb_dev_id == LX_FBDEV_ID_OSD0 && user_flip_ctrl.enabled)
 		{
@@ -1700,6 +1714,51 @@ static int FBDEV_ioctl(struct fb_info *info,  unsigned int cmd , unsigned long a
 			OS_UnlockMutex( &wctx->fb_dev_mtx );
 #endif
 			ret = RET_OK;	/* all work done */
+		}
+		break;
+
+		case FBDEV_IO_SCREENBUF_ALLOC:
+		{
+			ret = (fb_dev_id == LX_FBDEV_ID_OSD0)? FBDEV_ScreenBufAlloc( arg ): -EINVAL;
+		}
+		break;
+
+		case FBDEV_IOW_SCREENBUF_FLIP:
+		{
+			LX_FBDEV_SCREENBUF_FLIP_T	flip;
+			LX_FBDEV_FB_IMAGE_T			fb_screen;
+			struct dma_buf*				buf;
+			UINT32						paddr;
+			UINT32						width = g_fbdev_cfg->fb[fb_dev_id].max_xres;
+			/* the display reads up to 2 rows more than there are, see hw_fb0_ex_height */
+			UINT32						height = g_fbdev_cfg->fb[fb_dev_id].max_yres + 2;
+
+			if (fb_dev_id != LX_FBDEV_ID_OSD0 || !g_fbdev_cfg->fb[fb_dev_id].b_active) { ret = -EINVAL; break; }
+			if (copy_from_user(&flip, (void __user *)arg, sizeof(flip))) { ret = -EFAULT; break; }
+			/* the display counts a row in 8 bytes, 16 bit */
+			if (flip.stride < width*4 || flip.stride > 0x10000 || (flip.stride & 15)) { ret = -EINVAL; break; }
+			/* the old picture stays on the screen, so nothing may change here */
+			if (fbctx->global.b_freeze || !wctx->status.b_osd_hdr_write || !wctx->status.b_osd_hdr_flush) { ret = -EBUSY; break; }
+
+			buf = FBDEV_ScreenBufGet( flip.fd, (size_t)flip.stride*height, &paddr );
+			if (IS_ERR(buf)) { ret = PTR_ERR(buf); break; }
+
+			memset( &fb_screen, 0x0, sizeof(fb_screen) );
+			fb_screen.fbc_fmt		= LX_FBDEV_FBC_FORMAT_RAW;
+			fb_screen.phys_addr		= paddr;
+			fb_screen.stride		= flip.stride;
+			fb_screen.bits_per_pixel= 32;
+
+			/* what is behind this layer must not shine through when there is no video */
+			wctx->pixel.global_alpha_en	= (flip.flags & LX_FBDEV_SCREENBUF_SEE_THROUGH)? FALSE: TRUE;
+			wctx->pixel.global_alpha	= 0xff;
+			FBDEV_O20_CMN_SetRGBA( fb_dev_id, !!(flip.flags & LX_FBDEV_SCREENBUF_RGBA) );
+
+			wmb();
+			ret = FBDEV_FlipFBImage( fb_dev_id, &fb_screen, FALSE );
+			/* its address may be in the display already, whatever ret says */
+			FBDEV_ScreenBufShown( buf );
+			if (ret != RET_OK) ret = -EIO;
 		}
 		break;
 

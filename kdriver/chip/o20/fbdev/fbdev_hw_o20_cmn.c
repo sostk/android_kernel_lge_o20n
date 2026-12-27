@@ -36,6 +36,7 @@
 #include "fbdev_hw.h"
 #include "fbdev_hal.h"
 #include "fbdev_hw_o20.h"
+#include "fbdev_screenbuf.h"
 #include "osd_reg_o20.h"
 #include "osd_shp_reg_o20.h"
 #include "osd_afbc_reg_o20.h"
@@ -121,6 +122,7 @@ static int	fbdev_boot_freeze_timeout	= 0;	/* see SICDTV-8491. set 0 by default *
 static int	fbdev_resume_freeze_timeout = 0;	/* see SICDTV-8491. set 0 by default */
 static int	fbdev_pqefw_osd0_out_ctrl 	= 1;	/* SICDTV-4359 */
 static int	fbdev_osd0_user_out_win 	= 0;	/* SICDTV-4359 */
+static int	fbdev_osd0_rgba				= 0;	/* red in the first byte of a pixel, see FBDEV_O20_CMN_SetRGBA */
 
 static int	fbdev_enable_logo_clear			= 0;	/* see SICDTV-8556 */
 static int	fbdev_boot_logo_clear_timeout	= 3000;	/* see SICDTV-8556 */
@@ -830,9 +832,9 @@ int FBDEV_O20_CMN_InitOSDLayer ( int fb_dev_id )
 		 *
 		 */
 		OSDX_O20_Wr01(osdx_ctrl[xidx], osd_ctrl_pdec,	osd_ch_alpha,			0x0 );
-		OSDX_O20_Wr01(osdx_ctrl[xidx], osd_ctrl_pdec,	osd_ch_red,				0x1 );
+		OSDX_O20_Wr01(osdx_ctrl[xidx], osd_ctrl_pdec,	osd_ch_red,				(fb_dev_id==LX_FBDEV_ID_OSD0 && fbdev_osd0_rgba)? 0x3: 0x1 );
 		OSDX_O20_Wr01(osdx_ctrl[xidx], osd_ctrl_pdec,	osd_ch_green,			0x2 );
-		OSDX_O20_Wr01(osdx_ctrl[xidx], osd_ctrl_pdec,	osd_ch_blue,			0x3 );
+		OSDX_O20_Wr01(osdx_ctrl[xidx], osd_ctrl_pdec,	osd_ch_blue,			(fb_dev_id==LX_FBDEV_ID_OSD0 && fbdev_osd0_rgba)? 0x1: 0x3 );
 		OSDX_O20_Wr01(osdx_ctrl[xidx], osd_ctrl_pdec,	osd_round,				0x0 );
 		OSDX_O20_Wr01(osdx_ctrl[xidx], osd_ctrl_pdec,	osd_pure_ck,			0x0 );
 		OSDX_O20_Wr01(osdx_ctrl[xidx], osd_ctrl_pdec,	osd_lfsr_seed,			0x0 );
@@ -2014,6 +2016,41 @@ static void FBDEV_O20_CMN_FlushFBCHdrRegs(int fb_dev_id)
 	}
 }
 #endif
+
+/** red and blue change places, for pictures that the GPU drew in Android's order
+ *
+ * the channel numbers are not kept back until the vsync like the header is, so this is for the first picture and for
+ * going back to the normal framebuffer, not for every picture.
+ */
+void	FBDEV_O20_CMN_SetRGBA	(int fb_dev_id, int on)
+{
+	int		i;
+	int		xidx;
+	int		xnum, xlst[2];
+	FBDEV_O20_HW_CTX_T*	hw_ctx = FBDEV_O20_GET_HW_CTX();
+
+	on = !!on;
+	if (fb_dev_id != LX_FBDEV_ID_OSD0 || fbdev_osd0_rgba == on) return;
+	fbdev_osd0_rgba = on;
+
+	/* before the first picture FBDEV_O20_CMN_InitOSDLayer does it */
+	if (!hw_ctx->user_initcall_ctrl.ready) return;
+
+	xnum = FBDEV_O20_CMN_GetHWXList(fb_dev_id, xlst);
+	if (INVALID_XNUM(xnum)) return;
+
+	for (i=0; i<xnum; i++)
+	{
+		xidx = xlst[i];
+		if (INVALID_XIDX(xidx)) continue;
+
+		OSDX_O20_RdFL(osdx_ctrl[xidx], osd_ctrl_pdec);
+		OSDX_O20_Wr01(osdx_ctrl[xidx], osd_ctrl_pdec, osd_ch_red,	on? 0x3: 0x1);
+		OSDX_O20_Wr01(osdx_ctrl[xidx], osd_ctrl_pdec, osd_ch_blue,	on? 0x1: 0x3);
+		OSDX_O20_WrFL(osdx_ctrl[xidx], osd_ctrl_pdec);
+	}
+	FBDEV_NOTI("fb(%d) pixel order %s\n", fb_dev_id, on? "RGBA": "BGRA");
+}
 
 /** write real header data to register
  *
