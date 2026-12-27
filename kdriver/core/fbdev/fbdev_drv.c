@@ -149,6 +149,7 @@ int					g_fbdev_use_vsync_auto_tune = 0;
 module_param_named( fbdev_vsync_auto_tune, g_fbdev_use_vsync_auto_tune, int, 0644 );
 
 /* multiply vsync-wait timeout for debug/test */
+extern void c1boot_screen_stop(void);
 static int			g_fbdev_vsync_cnt_on_flip = 1;
 module_param_named( fbdev_vsync_cnt_on_flip, g_fbdev_vsync_cnt_on_flip, int, 0644 );
 
@@ -374,6 +375,9 @@ int	FBDEV_FlipFBImage( int fb_dev_id, LX_FBDEV_FB_IMAGE_T* fb_screen, BOOLEAN b_
 		{
 			FBDEV_HW_CMD_DATA_T hw_cmd;
 			hw_cmd.gen[0] = fb_dev_id;
+
+			/* our kernel messages are on the screen until now, see c1_boot.c */
+			if (fb_dev_id == LX_FBDEV_ID_OSD0) c1boot_screen_stop();
 
 			FBDEV_NOTI("fb(%d) first flip_update (prepare) !! fmt 0x%x\n", fb_dev_id, wctx->pixel.fbc_fmt);
 			(void)FBDEV_ExecHWCommand(FBDEV_HW_CMD_WR_USER_INITCALL_PREPARE, &hw_cmd);

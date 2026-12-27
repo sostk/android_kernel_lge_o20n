@@ -7,7 +7,8 @@
  *  - Shows the kernel's messages on the TV's screen, in the picture memory that webOS left switched on.
  *
  * c1boot                       all of it, with the C1's addresses
- * c1_boot.screen_s=<seconds>   how long the messages stay on the screen, 0 = no messages, default 120
+ * c1_boot.screen_s=<seconds>   how long the messages stay on the screen at most, 0 = no messages, default 120. They
+ *                              end with Android's first picture
  * c1_boot.keep=1               also write the messages to video encoder and JPEG memory that webOS rarely uses. If the restart leaves
  *                              it alone they can be read there from webOS (tv/diag/keep.c)
  * c1_boot.limit_s=<seconds>    restart the TV after this time, back to webOS. For tries with nobody at the TV. 0 = never,
@@ -209,6 +210,12 @@ static void screen_write(struct console *con, const char *s, unsigned int n)
 		col++;
 	}
 	wmb();
+}
+
+/* Android shows its first picture. The messages would be written over it, as a scrambled line that moves down */
+void c1boot_screen_stop(void)
+{
+	screen_off = true;
 }
 
 static struct console screen_console = {
