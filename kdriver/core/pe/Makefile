@@ -28,6 +28,7 @@ pe_MODULE			:= pe
 #-------------------------------------------------------------------------------
 kdrv_pe-objs		:= pe_cfg.o
 kdrv_pe-objs		+= pe_drv.o
+kdrv_pe-objs		+= pe_settings.o
 kdrv_pe-objs		+= reg/pe_reg.o
 kdrv_pe-objs		+= pe_io.o
 kdrv_pe-objs		+= pe_proc.o
