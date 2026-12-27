@@ -79,6 +79,20 @@ int remove_hmalist(const char *pool, phys_addr_t addr)
 	return 0;
 }
 
+bool in_hmalist(const char *pool, phys_addr_t addr)
+{
+	struct _hmalist *now;
+	unsigned long flag;
+
+	spin_lock_irqsave(&hmalist_lock, flag);
+	for (now = hmalist_root; now; now = now->next)
+		if (now->addr == addr && !strcmp(now->pool, pool))
+			break;
+	spin_unlock_irqrestore(&hmalist_lock, flag);
+
+	return now;
+}
+
 int remove_hmalist_all(void)
 {
 	struct _hmalist *now;

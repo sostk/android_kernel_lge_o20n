@@ -26,6 +26,7 @@
 #include "ipc_vdec.h"
 #include "local/ipc_local_common.h"
 #include "local/proc.h"
+#include "local/hmalist.h"
 #include "call.h"
 
 #include "audio_kapi_renderer.h"
@@ -237,6 +238,14 @@ static long vdec_ioctl(struct vdec_priv *p, unsigned int cmd, unsigned long arg)
 		goto done;
 	}
 
+	/* the decoder takes the memory for its pictures later */
+	if (cmd == LX_VDEC_SET_OUTPUT_MEMORY_FORMAT && ret >= 0) {
+		int on = *(LX_VDEC_MEMORY_FORMAT_T *)(data + 2) == LX_VDEC_MEMORY_FORMAT_RASTER;
+
+		if (xchg(&p->reader, on) != on)
+			ipc_hma_reader(on);
+	}
+
 	/* copy the argument */
 	if (_IOC_SIZE(cmd) > 0 && _IOC_DIR(cmd) & _IOC_READ) {
 		if (copy_to_user((void *)arg, data + 2, _IOC_SIZE(cmd))) {
@@ -342,6 +351,8 @@ static int vdec_close(struct inode *inode, struct file *file)
 
 	ret = 0;
 	call_ret = ipc_call(ipc, p->vdec, ipc_vdec_close, NULL, 0, 0, &ret);
+	if (xchg(&p->reader, 0))
+		ipc_hma_reader(false);
 
 	lproc_vdec_rm(p);
 

@@ -22,6 +22,7 @@ struct vdec_priv {
 	unsigned long cpb_vaddr;
 	void (*process_poll)(struct vdec_priv *v);
 	struct work_struct vdec_read_noti_work;
+	int reader; /* its pictures are read by programs, ipc_hma_reader() */
 	struct video_device *vdec_video_dev;
 	int port;
 	struct decoded_buffer decoded_buf;
