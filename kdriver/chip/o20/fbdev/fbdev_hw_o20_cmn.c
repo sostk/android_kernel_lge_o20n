@@ -181,6 +181,28 @@ static void __check_regs(int id, const char* func, const int line)
 	}
 }
 
+/* After a kexec from webOS its burn-in protection (orbit) is still on: the menus are made a bit bigger than the panel
+ * (3860x2174) and the crop stage takes the shown part out of that. The PQE firmware puts the size of the crop stage back by
+ * itself, but not the one of the picture. With 3840x2164 written over it the rows don't fit any more and the picture is
+ * slanted, until somebody sets the orbit again. So: is it on, and do both sizes fit?
+ */
+static BOOLEAN __orbit_is_on(int xidx)
+{
+	FBDEV_O20_HW_CTX_T* hw_ctx = FBDEV_O20_GET_HW_CTX();
+	UINT32	w, h, crop_en, crop_w, crop_h;
+
+	OSDX_O20_RdFL(osdx_ctrl[xidx], osd_ctrl_hdr2);
+	OSDX_O20_Rd01(osdx_ctrl[xidx], osd_ctrl_hdr2, osd_hdr_w_out, w);
+	OSDX_O20_Rd01(osdx_ctrl[xidx], osd_ctrl_hdr2, osd_hdr_h_out, h);
+
+	OSDX_O20_RdFL(osdx_ctrl[xidx], osd_post_crop_ctrl_0);
+	OSDX_O20_Rd01(osdx_ctrl[xidx], osd_post_crop_ctrl_0, reg_crop_en, crop_en);
+	OSDX_O20_Rd01(osdx_ctrl[xidx], osd_post_crop_ctrl_0, reg_in_pic_width, crop_w);
+	OSDX_O20_Rd01(osdx_ctrl[xidx], osd_post_crop_ctrl_0, reg_in_pic_height, crop_h);
+
+	return crop_en && w == crop_w && h == crop_h && w > hw_ctx->hw_disp_width && w <= hw_ctx->hw_disp_width + 64;
+}
+
 /*----------------------------------------------------------------------------------------
 	Static Functions
 ----------------------------------------------------------------------------------------*/
@@ -927,7 +949,11 @@ int FBDEV_O20_CMN_InitOSDLayer ( int fb_dev_id )
 			int	osd_ex_h = hw_ctx->hw_fb0_ex_height;
 			int	osd_ex_out_h = hw_ctx->hw_fb0_ex_out_height;
 
-			if (osd_ex_h>0 && osd_ex_out_h>0)
+			if (osd_ex_h>0 && osd_ex_out_h>0 && __orbit_is_on(xidx))
+			{
+				FBDEV_NOTI("fb(%d) orbit is on, keep osd_post_crop_ctrl_0~3\n", fb_dev_id);
+			}
+			else if (osd_ex_h>0 && osd_ex_out_h>0)
 			{
 				FBDEV_NOTI("fb(%d) setup osd_post_crop_ctrl_0~3 \n", fb_dev_id);
 
@@ -2171,9 +2197,14 @@ void	FBDEV_O20_CMN_WriteHdrRegs	(int fb_dev_id, FBDEV_O20_OSD_HDR_T* osd_hdr, FB
 			{
 				/* do nothing */
 			}
+			else if (!(hw_ctx->hw_wa_flag & FBDEV_O20_HW_WA_PAUSE_PQEFW_OSD0_OUT_CTRL) && __orbit_is_on(xidx))
+			{
+				FBDEV_NOTI("fb(%d) xidx(%d) orbit is on, keep OSD_CTRL_HDR2\n", fb_dev_id, xidx);
+			}
 			else
 			{
 				UINT32 w, h;
+				OSDX_O20_Wr(osdx_ctrl[xidx], osd_ctrl_hdr2, hdr_regs[2]);	/* the check has read the register */
 				OSDX_O20_Rd01(osdx_ctrl[xidx], osd_ctrl_hdr2, osd_hdr_w_out, w);
 				OSDX_O20_Rd01(osdx_ctrl[xidx], osd_ctrl_hdr2, osd_hdr_h_out, h);
 				FBDEV_NOTI("fb(%d) xidx(%d) flush OSD_CTRL_HDR2. %dx%d\n", fb_dev_id, xidx, w, h);
