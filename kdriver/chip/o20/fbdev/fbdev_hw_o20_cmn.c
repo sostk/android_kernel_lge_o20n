@@ -182,25 +182,21 @@ static void __check_regs(int id, const char* func, const int line)
 }
 
 /* After a kexec from webOS its burn-in protection (orbit) is still on: the menus are made a bit bigger than the panel
- * (3860x2174) and the crop stage takes the shown part out of that. The PQE firmware puts the size of the crop stage back by
- * itself, but not the one of the picture. With 3840x2164 written over it the rows don't fit any more and the picture is
- * slanted, until somebody sets the orbit again. So: is it on, and do both sizes fit?
+ * (3860x2174) and the crop stage takes the shown part out of that. At our first picture the crop stage is already back at
+ * 3840x2164, a bit later the PQE firmware sets it to 3860x2174 again, but it doesn't touch the size of the picture. With
+ * 3840x2164 written over that one the rows don't fit any more and the picture is slanted, until somebody sets the orbit
+ * again. So the size of the picture tells if the orbit is on, and then it has to stay.
  */
 static BOOLEAN __orbit_is_on(int xidx)
 {
 	FBDEV_O20_HW_CTX_T* hw_ctx = FBDEV_O20_GET_HW_CTX();
-	UINT32	w, h, crop_en, crop_w, crop_h;
+	UINT32	w, h;
 
 	OSDX_O20_RdFL(osdx_ctrl[xidx], osd_ctrl_hdr2);
 	OSDX_O20_Rd01(osdx_ctrl[xidx], osd_ctrl_hdr2, osd_hdr_w_out, w);
 	OSDX_O20_Rd01(osdx_ctrl[xidx], osd_ctrl_hdr2, osd_hdr_h_out, h);
 
-	OSDX_O20_RdFL(osdx_ctrl[xidx], osd_post_crop_ctrl_0);
-	OSDX_O20_Rd01(osdx_ctrl[xidx], osd_post_crop_ctrl_0, reg_crop_en, crop_en);
-	OSDX_O20_Rd01(osdx_ctrl[xidx], osd_post_crop_ctrl_0, reg_in_pic_width, crop_w);
-	OSDX_O20_Rd01(osdx_ctrl[xidx], osd_post_crop_ctrl_0, reg_in_pic_height, crop_h);
-
-	return crop_en && w == crop_w && h == crop_h && w > hw_ctx->hw_disp_width && w <= hw_ctx->hw_disp_width + 64;
+	return w > hw_ctx->hw_disp_width && w <= hw_ctx->hw_disp_width + 64 && h > hw_ctx->hw_disp_height && h <= hw_ctx->hw_disp_height + 64;
 }
 
 /*----------------------------------------------------------------------------------------
@@ -949,12 +945,17 @@ int FBDEV_O20_CMN_InitOSDLayer ( int fb_dev_id )
 			int	osd_ex_h = hw_ctx->hw_fb0_ex_height;
 			int	osd_ex_out_h = hw_ctx->hw_fb0_ex_out_height;
 
-			if (osd_ex_h>0 && osd_ex_out_h>0 && __orbit_is_on(xidx))
+			if (osd_ex_h>0 && osd_ex_out_h>0)
 			{
-				FBDEV_NOTI("fb(%d) orbit is on, keep osd_post_crop_ctrl_0~3\n", fb_dev_id);
-			}
-			else if (osd_ex_h>0 && osd_ex_out_h>0)
-			{
+				/* the crop stage has to fit the size of the picture. Shown is the middle, the firmware moves it later */
+				int	in_w = disp_width, in_h = disp_height+osd_ex_out_h;
+
+				if (__orbit_is_on(xidx))
+				{
+					OSDX_O20_Rd01(osdx_ctrl[xidx], osd_ctrl_hdr2, osd_hdr_w_out, in_w);
+					OSDX_O20_Rd01(osdx_ctrl[xidx], osd_ctrl_hdr2, osd_hdr_h_out, in_h);
+					FBDEV_NOTI("fb(%d) orbit is on, crop from %dx%d\n", fb_dev_id, in_w, in_h);
+				}
 				FBDEV_NOTI("fb(%d) setup osd_post_crop_ctrl_0~3 \n", fb_dev_id);
 
 				OSDX_O20_RdFL(osdx_ctrl[xidx], osd_post_crop_ctrl_0);
@@ -963,14 +964,14 @@ int FBDEV_O20_CMN_InitOSDLayer ( int fb_dev_id )
 				OSDX_O20_RdFL(osdx_ctrl[xidx], osd_post_crop_ctrl_3);
 
 				OSDX_O20_Wr01(osdx_ctrl[xidx], osd_post_crop_ctrl_0, reg_crop_en, 1);
-				OSDX_O20_Wr01(osdx_ctrl[xidx], osd_post_crop_ctrl_0, reg_in_pic_width, disp_width);
-				OSDX_O20_Wr01(osdx_ctrl[xidx], osd_post_crop_ctrl_0, reg_in_pic_height,disp_height+osd_ex_out_h);
+				OSDX_O20_Wr01(osdx_ctrl[xidx], osd_post_crop_ctrl_0, reg_in_pic_width, in_w);
+				OSDX_O20_Wr01(osdx_ctrl[xidx], osd_post_crop_ctrl_0, reg_in_pic_height,in_h);
 
-				OSDX_O20_Wr01(osdx_ctrl[xidx], osd_post_crop_ctrl_1, hoffset, 0);
+				OSDX_O20_Wr01(osdx_ctrl[xidx], osd_post_crop_ctrl_1, hoffset, (in_w-disp_width)/2);
 				OSDX_O20_Wr01(osdx_ctrl[xidx], osd_post_crop_ctrl_1, hactive, disp_width);
 
-				OSDX_O20_Wr01(osdx_ctrl[xidx], osd_post_crop_ctrl_2, voffset, 0);
-				OSDX_O20_Wr01(osdx_ctrl[xidx], osd_post_crop_ctrl_2, vactive, disp_height);
+				OSDX_O20_Wr01(osdx_ctrl[xidx], osd_post_crop_ctrl_2, voffset, (in_h-disp_height-osd_ex_out_h)/2);
+				OSDX_O20_Wr01(osdx_ctrl[xidx], osd_post_crop_ctrl_2, vactive, (in_w != disp_width)? disp_height+osd_ex_out_h : disp_height);
 
 				OSDX_O20_Wr01(osdx_ctrl[xidx], osd_post_crop_ctrl_3, crop_mixer_xpos, 0);
 				OSDX_O20_Wr01(osdx_ctrl[xidx], osd_post_crop_ctrl_3, crop_mixer_ypos, 0);
