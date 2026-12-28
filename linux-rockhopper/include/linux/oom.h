@@ -3,6 +3,7 @@
 
 
 #include <linux/sched.h>
+#include <linux/mm.h>
 #include <linux/types.h>
 #include <linux/nodemask.h>
 #include <uapi/linux/oom.h>
@@ -101,6 +102,18 @@ extern bool oom_killer_disable(void);
 extern void oom_killer_enable(void);
 
 extern struct task_struct *find_lock_task_mm(struct task_struct *p);
+
+/*
+ * After process_mrelease() a missing page doesn't mean "never written" any more.
+ * Nobody may read zeros (or the file's old content) in its place, a write() that
+ * still runs would put them into a file. Call it with the page table lock held.
+ */
+static inline int check_stable_address_space(struct mm_struct *mm)
+{
+	if (unlikely(test_bit(MMF_UNSTABLE, &mm->flags)))
+		return VM_FAULT_SIGBUS;
+	return 0;
+}
 
 static inline bool task_will_free_mem(struct task_struct *task)
 {

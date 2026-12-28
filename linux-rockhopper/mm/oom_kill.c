@@ -35,6 +35,10 @@
 #include <linux/freezer.h>
 #include <linux/ftrace.h>
 #include <linux/ratelimit.h>
+#include <linux/file.h>
+#include <linux/pid.h>
+#include <linux/moduleparam.h>
+#include <linux/syscalls.h>
 
 #define CREATE_TRACE_POINTS
 #include <trace/events/oom.h>
@@ -768,4 +772,126 @@ void pagefault_out_of_memory(void)
 	}
 
 	mutex_unlock(&oom_lock);
+}
+
+/* process_mrelease=0: the call doesn't exist, lmkd then only waits for the exit */
+static bool process_mrelease_on __read_mostly = true;
+core_param(process_mrelease, process_mrelease_on, bool, 0644);
+
+/* Killed for good? Such a process can't return to user space any more */
+static bool process_is_dying(struct task_struct *p)
+{
+	struct signal_struct *sig = p->signal;
+
+	/* The dump still reads everything */
+	if (sig->flags & SIGNAL_GROUP_COREDUMP)
+		return false;
+	if (sig->flags & SIGNAL_GROUP_EXIT)
+		return true;
+	return thread_group_empty(p) && (p->flags & PF_EXITING);
+}
+
+/* False if a process that goes on living uses the same memory, for example after vfork() */
+static bool mm_users_are_dying(struct task_struct *task, struct mm_struct *mm)
+{
+	struct task_struct *p, *t;
+	bool ret = true;
+
+	rcu_read_lock();
+	for_each_process(p) {
+		if (same_thread_group(p, task) || (p->flags & PF_KTHREAD))
+			continue;
+		for_each_thread(p, t) {
+			if (READ_ONCE(t->mm) != mm)
+				continue;
+			ret = process_is_dying(p);
+			break;
+		}
+		if (!ret)
+			break;
+	}
+	rcu_read_unlock();
+	return ret;
+}
+
+/* Drops the private memory of a dying process, the caller holds mmap_sem */
+static void reap_mm(struct mm_struct *mm)
+{
+	struct vm_area_struct *vma;
+
+	/* Before the first page goes, see check_stable_address_space() */
+	set_bit(MMF_UNSTABLE, &mm->flags);
+	smp_mb__after_atomic();
+
+	for (vma = mm->mmap; vma; vma = vma->vm_next) {
+		if (vma->vm_flags & (VM_LOCKED | VM_HUGETLB | VM_PFNMAP | VM_SHARED))
+			continue;
+		zap_page_range(vma, vma->vm_start,
+			       vma->vm_end - vma->vm_start, NULL);
+		cond_resched();
+	}
+}
+
+/*
+ * process_mrelease() - frees the memory of a killed process right away, in the
+ * context of the caller. The process itself may need long until it gets there,
+ * when it is on a slow core or waits for the disk.
+ *
+ * Unlike upstream this holds mm_users, so exit_mmap() can't run at the same time.
+ */
+SYSCALL_DEFINE2(process_mrelease, int, pidfd, unsigned int, flags)
+{
+	struct mm_struct *mm = NULL;
+	struct task_struct *task, *p;
+	struct pid *pid;
+	struct fd f;
+	long ret = 0;
+
+	if (!process_mrelease_on)
+		return -ENOSYS;
+	if (flags)
+		return -EINVAL;
+
+	f = fdget(pidfd);
+	if (!f.file)
+		return -EBADF;
+	if (f.file->f_op != &pidfd_fops) {
+		fdput(f);
+		return -EBADF;
+	}
+	pid = get_pid(f.file->private_data);
+	fdput(f);
+
+	task = get_pid_task(pid, PIDTYPE_PID);
+	put_pid(pid);
+	if (!task)
+		return -ESRCH;
+
+	p = find_lock_task_mm(task);
+	if (!p) {
+		ret = -ESRCH;
+		goto put_task;
+	}
+	if (process_is_dying(p) && mmget_not_zero(p->mm))
+		mm = p->mm;
+	else
+		ret = -EINVAL;
+	task_unlock(p);
+	if (!mm)
+		goto put_task;
+
+	if (!mm_users_are_dying(task, mm)) {
+		ret = -EINVAL;
+		goto put_mm;
+	}
+
+	down_read(&mm->mmap_sem);
+	reap_mm(mm);
+	up_read(&mm->mmap_sem);
+
+put_mm:
+	mmput(mm);
+put_task:
+	put_task_struct(task);
+	return ret;
 }

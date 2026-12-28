@@ -40,6 +40,7 @@
 
 #include <linux/kernel_stat.h>
 #include <linux/mm.h>
+#include <linux/oom.h>
 #include <linux/hugetlb.h>
 #include <linux/mman.h>
 #include <linux/swap.h>
@@ -2678,6 +2679,7 @@ static int do_anonymous_page(struct mm_struct *mm, struct vm_area_struct *vma,
 	struct page *page;
 	spinlock_t *ptl;
 	pte_t entry;
+	int ret = 0;
 
 	pte_unmap(page_table);
 
@@ -2691,6 +2693,9 @@ static int do_anonymous_page(struct mm_struct *mm, struct vm_area_struct *vma,
 						vma->vm_page_prot));
 		page_table = pte_offset_map_lock(mm, pmd, address, &ptl);
 		if (!pte_none(*page_table))
+			goto unlock;
+		ret = check_stable_address_space(mm);
+		if (ret)
 			goto unlock;
 		/* Deliver the page fault to userland, check inside PT lock */
 		if (userfaultfd_missing(vma)) {
@@ -2730,6 +2735,10 @@ static int do_anonymous_page(struct mm_struct *mm, struct vm_area_struct *vma,
 	if (!pte_none(*page_table))
 		goto release;
 
+	ret = check_stable_address_space(mm);
+	if (ret)
+		goto release;
+
 	/* Deliver the page fault to userland, check inside PT lock */
 	if (userfaultfd_missing(vma)) {
 		pte_unmap_unlock(page_table, ptl);
@@ -2750,7 +2759,7 @@ setpte:
 	update_mmu_cache(vma, address, page_table);
 unlock:
 	pte_unmap_unlock(page_table, ptl);
-	return 0;
+	return ret;
 release:
 	mem_cgroup_cancel_charge(page, memcg);
 	page_cache_release(page);
@@ -2970,6 +2979,12 @@ static int do_read_fault(struct mm_struct *mm, struct vm_area_struct *vma,
 	 */
 	if (vma->vm_ops->map_pages && fault_around_bytes >> PAGE_SHIFT > 1) {
 		pte = pte_offset_map_lock(mm, pmd, address, &ptl);
+		/* The page may have been a changed private copy */
+		if (!(vma->vm_flags & VM_SHARED)) {
+			ret = check_stable_address_space(mm);
+			if (ret)
+				goto unlock_out;
+		}
 		do_fault_around(vma, address, pte, pgoff, flags);
 		if (!pte_same(*pte, orig_pte))
 			goto unlock_out;
@@ -2987,6 +3002,16 @@ static int do_read_fault(struct mm_struct *mm, struct vm_area_struct *vma,
 		page_cache_release(fault_page);
 		return ret;
 	}
+	if (!(vma->vm_flags & VM_SHARED)) {
+		int unstable = check_stable_address_space(mm);
+
+		if (unstable) {
+			pte_unmap_unlock(pte, ptl);
+			unlock_page(fault_page);
+			page_cache_release(fault_page);
+			return ret | unstable;
+		}
+	}
 	do_set_pte(vma, address, fault_page, pte, false, false);
 	unlock_page(fault_page);
 unlock_out:
@@ -3002,7 +3027,7 @@ static int do_cow_fault(struct mm_struct *mm, struct vm_area_struct *vma,
 	struct mem_cgroup *memcg;
 	spinlock_t *ptl;
 	pte_t *pte;
-	int ret;
+	int ret, unstable;
 
 	if (unlikely(anon_vma_prepare(vma)))
 		return VM_FAULT_OOM;
@@ -3029,7 +3054,9 @@ static int do_cow_fault(struct mm_struct *mm, struct vm_area_struct *vma,
 	__SetPageUptodate(new_page);
 
 	pte = pte_offset_map_lock(mm, pmd, address, &ptl);
-	if (unlikely(!pte_same(*pte, orig_pte))) {
+	unstable = check_stable_address_space(mm);
+	if (unlikely(!pte_same(*pte, orig_pte) || unstable)) {
+		ret |= unstable;
 		pte_unmap_unlock(pte, ptl);
 		if (fault_page) {
 			unlock_page(fault_page);
