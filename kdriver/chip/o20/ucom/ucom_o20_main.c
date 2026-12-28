@@ -401,7 +401,7 @@ static void o20_ucom_init(void)
 		o20_ucom_inited = 1;
 		if (o20_ucom_poll_start(o20_ucom_poll_read, o20_ucom_off_write) < 0)
 			KDRV_UCOM_ERROR("nobody will ask the micom, the TV may switch off\n");
-		o20_ucom_sleep_register(&o20_ucom_sleep_ops);
+		o20_ucom_standby_register(&o20_ucom_sleep_ops);
 	}
 
 	return;

@@ -7,12 +7,16 @@
 int o20_ucom_poll_start(int (*read)(u8 *answer), int (*write)(u8 cmd, u8 *data, int size));	/* read: 3 bytes, below 0 when the micom didn't answer */
 void o20_ucom_poll_stop(void);
 
-/* one command with its data, 0 when the micom took it */
+void o20_ucom_poll_pause(bool pause);
+void o20_ucom_poll_wake_key(void);
+bool o20_ucom_poll_can_off(void);
+
+/* ucom_o20_standby.c. One command with its data, 0 when the micom took it */
 struct o20_ucom_sleep_ops {
 	int (*read)(u8 cmd, u8 *data, int size);
 	int (*write)(u8 cmd, u8 *data, int size);
 };
-void o20_ucom_sleep_register(const struct o20_ucom_sleep_ops *ops);
+void o20_ucom_standby_register(const struct o20_ucom_sleep_ops *ops);
 void o20_ucom_poll_user(void);				/* a program asked by itself */
 
 #endif
