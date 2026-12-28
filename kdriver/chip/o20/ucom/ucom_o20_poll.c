@@ -16,6 +16,7 @@
 #include <linux/module.h>
 #include <linux/pm.h>
 #include <linux/sched.h>
+#include <linux/suspend.h>
 
 #include "ucom_o20_poll.h"
 
@@ -39,6 +40,8 @@ MODULE_PARM_DESC(ucom_off, "tell the micom to switch the TV off at power off");
 
 static int (*poll_read)(u8 *answer);
 static int (*off_write)(u8 cmd, u8 *data, int size);
+static const struct o20_ucom_sleep_ops *sleep_ops;
+static bool asleep;		/* no questions around the sleep */
 static struct input_dev *poll_input;
 static struct task_struct *poll_task;
 static unsigned long user_seen;
@@ -101,7 +104,7 @@ static int poll_thread(void *unused)
 	/* a busy system must not keep the micom waiting */
 	sched_setscheduler(current, SCHED_FIFO, &first);
 	while (!kthread_should_stop()) {
-		bool ask = ucom_poll && !(user_ever && time_before(jiffies, user_seen + msecs_to_jiffies(USER_MS)));
+		bool ask = ucom_poll && !READ_ONCE(asleep) && !(user_ever && time_before(jiffies, user_seen + msecs_to_jiffies(USER_MS)));
 
 		if (ask != asking)
 			pr_info("ucom: %s\n", ask ? "no program asks the micom, the kernel does" : "the kernel stopped asking the micom");
@@ -181,6 +184,75 @@ static void off(void)
 	pr_emerg("ucom: no more answers for the micom, it resets the TV\n");
 }
 
+/*
+ * The TV's standby: only the memory keeps its power, the micom waits for the remote and wakes the processor. Bytes and order are those
+ * of LG's tvpowerd and micomservice. The micom may cut the power when something goes wrong, the TV then starts with webOS.
+ *
+ * Nothing here switches the panel off, so it stays locked until that is done, too: ucom_standby=1 on the command line, for tests.
+ * Then "echo 1 > /sys/module/<this>/parameters/ucom_sleep" returns after the TV woke up again.
+ */
+#define SLEEP_TIMEOUT	40	/* as micomservice */
+#define SLEEP_TRIES	20	/* LG tries for ever while something is busy */
+static bool ucom_standby;
+module_param(ucom_standby, bool, 0444);
+MODULE_PARM_DESC(ucom_standby, "allow ucom_sleep, the panel stays on for now");
+
+static int go_to_sleep(void)
+{
+	u8 timeout = SLEEP_TIMEOUT, sleep[3] = { 7, 16, 1 }, reason = 0xff;	/* 16: the remote, 1: a real one */
+	int ret, i;
+
+	WRITE_ONCE(asleep, true);
+	msleep(10 * POLL_MS);	/* let the last question end */
+	ret = sleep_ops->write(0xd5, &timeout, 1);
+	if (!ret)
+		ret = sleep_ops->write(0x26, sleep, sizeof(sleep));
+	if (ret) {
+		WRITE_ONCE(asleep, false);
+		pr_err("ucom: the micom doesn't take the sleep command: %d\n", ret);
+		return -EIO;
+	}
+	for (i = 0; i < SLEEP_TRIES; i++) {
+		ret = pm_suspend(PM_SUSPEND_MEM);
+		if (ret != -EBUSY)
+			break;
+		msleep(500);
+	}
+	if (ret)	/* same as LG: the micom switches the TV off by itself */
+		pr_err("ucom: no sleep: %d after %d tries\n", ret, i + 1);
+	else if (sleep_ops->read(0x9a, &reason, 1) || sleep_ops->write(0x23, NULL, 0))
+		pr_err("ucom: the micom doesn't answer after the sleep\n");
+	else
+		pr_info("ucom: awake, reason %u\n", reason);
+	WRITE_ONCE(asleep, false);
+	if (!ret) {
+		send_key(KEY_WAKEUP, 1);
+		send_key(KEY_WAKEUP, 0);
+	}
+	return ret;
+}
+
+static int sleep_set(const char *val, const struct kernel_param *kp)
+{
+	static DEFINE_MUTEX(once);
+	int ret;
+
+	if (!ucom_standby || !sleep_ops || !poll_task)
+		return -EPERM;
+	if (!mutex_trylock(&once))
+		return -EBUSY;
+	ret = go_to_sleep();
+	mutex_unlock(&once);
+	return ret;
+}
+static const struct kernel_param_ops sleep_param = { .set = sleep_set };
+module_param_cb(ucom_sleep, &sleep_param, NULL, 0200);
+
+void o20_ucom_sleep_register(const struct o20_ucom_sleep_ops *ops)
+{
+	sleep_ops = ops;
+}
+
 int o20_ucom_poll_start(int (*read)(u8 *answer), int (*write)(u8 cmd, u8 *data, int size))
 {
 	int i, ret;
@@ -200,6 +272,7 @@ int o20_ucom_poll_start(int (*read)(u8 *answer), int (*write)(u8 cmd, u8 *data, 
 	for (i = 0; i < ARRAY_SIZE(keymap); i++)
 		if (keymap[i])
 			__set_bit(keymap[i], poll_input->keybit);
+	__set_bit(KEY_WAKEUP, poll_input->keybit);
 	ret = input_register_device(poll_input);
 	if (ret) {
 		input_free_device(poll_input);
