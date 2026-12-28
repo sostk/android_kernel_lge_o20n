@@ -35,6 +35,7 @@
 #include <linux/vmalloc.h>
 #include <linux/debugfs.h>
 #include <linux/dma-buf.h>
+#include <asm/cacheflush.h>
 #include <linux/idr.h>
 
 #include "ion.h"
@@ -923,6 +924,17 @@ void ion_pages_sync_for_device(struct device *dev, struct page *page,
 {
 	struct scatterlist sg;
 
+#ifdef CONFIG_ARM64
+	/*
+	 * Without a device arm64 takes dummy_dma_ops, which does nothing. The
+	 * zeros of new memory then stay in the cache and land in the picture
+	 * later on.
+	 */
+	if (!dev) {
+		__flush_dcache_area(page_address(page), size);
+		return;
+	}
+#endif
 	sg_init_table(&sg, 1);
 	sg_set_page(&sg, page, size, 0);
 	/*
@@ -1248,8 +1260,20 @@ static int ion_sync_for_device(struct ion_client *client, int fd)
 	}
 	buffer = dmabuf->priv;
 
+#ifdef CONFIG_ARM64
+	{
+		struct scatterlist *sg;
+		int i;
+
+		/* see ion_pages_sync_for_device */
+		for_each_sg(buffer->sg_table->sgl, sg, buffer->sg_table->nents, i)
+			if (pfn_valid(page_to_pfn(sg_page(sg))))
+				__flush_dcache_area(sg_virt(sg), sg->length);
+	}
+#else
 	dma_sync_sg_for_device(NULL, buffer->sg_table->sgl,
 			       buffer->sg_table->nents, DMA_BIDIRECTIONAL);
+#endif
 	dma_buf_put(dmabuf);
 	return 0;
 }
