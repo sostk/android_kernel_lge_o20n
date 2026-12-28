@@ -1,0 +1,44 @@
+From faf590f59d300afd8aedbe54906cd21ac5ff5c34 Mon Sep 17 00:00:00 2001
+From: sostk <poudelswastik@gmail.com>
+Date: Sun, 27 Dec 2026 21:19:26 +1100
+Subject: [PATCH] Android: take gralloc.o20n's buffers as linear, screen memory
+ has a few rows more
+
+---
+ src/vk/mali_wsi.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/src/vk/mali_wsi.c b/src/vk/mali_wsi.c
+index 233aa3a..4bc24b8 100644
+--- a/src/vk/mali_wsi.c
++++ b/src/vk/mali_wsi.c
+@@ -709,6 +709,8 @@ static const struct {
+    {"Arm gralloc (Google)", 2, 77, 2, 16, 23, 0xffffffff, 63, 0, 0},
+ };
+ 
++#define O20N_GRALLOC_MAGIC 0x6f32306eu   /* "o20n" */
++
+ void
+ mali_ahb_handle_layout(const struct mali_ahb_desc *d, uint64_t wanted,
+                        struct mali_ahb_layout *out)
+@@ -720,6 +722,17 @@ mali_ahb_handle_layout(const struct mali_ahb_desc *d, uint64_t wanted,
+    const int nfds = h[1], nints = h[2];
+    const int *fds = h + 3, *ints = h + 3 + nfds;
+ 
++   /* gralloc.o20n (LG's 2021 OLED TVs): one dma-buf; magic, format, width,
++    * height, stride in pixels, the picture's bytes. Always linear. Memory of
++    * the screen has a few rows more than the picture, so bigger than its
++    * rows does not mean compressed here. */
++   if (nfds == 1 && nints >= 6 && (uint32_t)ints[0] == O20N_GRALLOC_MAGIC) {
++      out->name = "gralloc.o20n";
++      out->fd = fds[0];
++      out->size = (uint32_t)ints[5];
++      return;
++   }
++
+    for (unsigned i = 0; i < ARRAY_SIZE(arm_layouts); i++) {
+       if (nfds != arm_layouts[i].fds || nints < arm_layouts[i].ints ||
+           (uint32_t)ints[arm_layouts[i].magic] != ARM_GRALLOC_MAGIC)
+-- 
+2.43.0
+
