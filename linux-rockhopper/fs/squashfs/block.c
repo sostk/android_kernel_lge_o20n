@@ -31,12 +31,85 @@
 #include <linux/slab.h>
 #include <linux/string.h>
 #include <linux/buffer_head.h>
+#include <linux/bio.h>
+#include <linux/moduleparam.h>
 
 #include "squashfs_fs.h"
 #include "squashfs_fs_sb.h"
 #include "squashfs.h"
 #include "decompressor.h"
 #include "page_actor.h"
+
+/*
+ * The packed data of a file is needed once, to unpack it. Through the buffer
+ * cache it stayed in memory next to the unpacked pages, so a file took up to
+ * twice the memory. With this it is read in one piece into pages of its own,
+ * which are freed right after unpacking (as Linux 5.7 does).
+ * squashfs.private_read=0: the old way.
+ */
+static bool private_read = true;
+module_param(private_read, bool, 0644);
+
+struct packed {
+	int pages;
+	struct page *page[33];		/* 128 KB, not at a page boundary */
+	struct buffer_head bh[33];	/* what the decompressors expect */
+	struct buffer_head *bhp[33];
+};
+
+static void packed_free(struct packed *p)
+{
+	int i;
+
+	for (i = 0; i < p->pages; i++)
+		__free_page(p->page[i]);
+	kfree(p);
+}
+
+static struct packed *packed_read(struct super_block *sb, u64 index, int length)
+{
+	int offset = index & (PAGE_SIZE - 1), i;
+	int n = DIV_ROUND_UP(offset + length, PAGE_SIZE);
+	struct packed *p;
+	struct bio *bio;
+	int res;
+
+	if (n > ARRAY_SIZE(p->page) ||
+	    ((index >> PAGE_SHIFT) + n) << PAGE_SHIFT > i_size_read(sb->s_bdev->bd_inode))
+		return NULL;
+	p = kzalloc(sizeof(*p), GFP_NOFS);
+	if (!p)
+		return NULL;
+	for (; p->pages < n; p->pages++) {
+		struct buffer_head *bh = &p->bh[p->pages];
+
+		p->page[p->pages] = alloc_page(GFP_NOFS);
+		if (!p->page[p->pages])
+			goto fail;
+		bh->b_data = page_address(p->page[p->pages]);
+		atomic_set(&bh->b_count, 1);
+		p->bhp[p->pages] = bh;
+	}
+	for (i = 0; i < n; ) {
+		int first = i;
+
+		bio = bio_alloc(GFP_NOFS, n - i);
+		if (!bio)
+			goto fail;
+		bio->bi_bdev = sb->s_bdev;
+		bio->bi_iter.bi_sector = ((index >> PAGE_SHIFT) + i) << (PAGE_SHIFT - 9);
+		while (i < n && bio_add_page(bio, p->page[i], PAGE_SIZE, 0) == PAGE_SIZE)
+			i++;
+		res = i > first ? submit_bio_wait(READ, bio) : -EIO;
+		bio_put(bio);
+		if (res)
+			goto fail;
+	}
+	return p;
+fail:
+	packed_free(p);
+	return NULL;
+}
 
 /*
  * Read the metadata block length, this is stored in the first two
@@ -92,6 +165,7 @@ int squashfs_read_data(struct super_block *sb, u64 index, int length,
 {
 	struct squashfs_sb_info *msblk = sb->s_fs_info;
 	struct buffer_head **bh;
+	struct packed *packed = NULL;
 	int offset = index & ((1 << msblk->devblksize_log2) - 1);
 	u64 cur_index = index >> msblk->devblksize_log2;
 	int bytes, compressed, b = 0, k = 0, avail, i;
@@ -117,6 +191,18 @@ int squashfs_read_data(struct super_block *sb, u64 index, int length,
 		if (length < 0 || length > output->length ||
 				(index + length) > msblk->bytes_used)
 			goto read_failure;
+
+		if (compressed && private_read && msblk->devblksize == PAGE_SIZE)
+			packed = packed_read(sb, index, length);
+		if (packed) {
+			length = squashfs_decompress(msblk, packed->bhp,
+				packed->pages, offset, length, output);
+			packed_free(packed);
+			if (length < 0)
+				goto read_failure;
+			kfree(bh);
+			return length;
+		}
 
 		for (b = 0; bytes < length; b++, cur_index++) {
 			bh[b] = sb_getblk(sb, cur_index);
