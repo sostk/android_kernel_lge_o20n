@@ -774,6 +774,20 @@ static int lg115x_pcm_open_locked (struct snd_pcm_substream *substream)
     if (substream->stream == SNDRV_PCM_STREAM_CAPTURE)
         return lg115x_cap_open (substream);
 
+    /*
+     * webOS starts the DSPs through the master device before it plays anything.
+     * Android only knows ALSA, so the first one who plays has to start them.
+     */
+    if (g_AudKdrv.bInitDone == FALSE && g_AudKdrv.bSuspended == FALSE)
+    {
+        struct aud_dev_info *master = AUDIO_OpenMaster ();
+
+        if (IS_ERR_OR_NULL (master))
+            pr_err ("audio: can't start the sound processors: %ld\n", PTR_ERR (master));
+        else
+            (void) AUDIO_CloseMaster (master);
+    }
+
     /* Check a Audio Driver Init Status */
     if (g_AudKdrv.bInitDone == FALSE)
     {
