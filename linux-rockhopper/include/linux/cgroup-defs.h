@@ -302,6 +302,10 @@ struct cgroup {
 	/* used to schedule release agent */
 	struct work_struct release_agent_work;
 
+	/* cgroup.freeze: as written, and including the ancestors, cgroup_mutex */
+	bool freeze;
+	bool e_freeze;
+
 	/* used to store eBPF programs */
 	struct cgroup_bpf bpf;
 

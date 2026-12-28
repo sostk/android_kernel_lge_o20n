@@ -29,6 +29,8 @@
 #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
 
 #include <linux/cgroup.h>
+#include <linux/moduleparam.h>
+#include <linux/freezer.h>
 #include <linux/cred.h>
 #include <linux/ctype.h>
 #include <linux/errno.h>
@@ -245,6 +247,7 @@ static int cgroup_apply_control(struct cgroup *cgrp);
 static void cgroup_finalize_control(struct cgroup *cgrp, int ret);
 static void css_task_iter_advance(struct css_task_iter *it);
 static int cgroup_destroy_locked(struct cgroup *cgrp);
+static void cgroup_v2_freeze_task(struct task_struct *task);
 static struct cgroup_subsys_state *css_create(struct cgroup *cgrp,
 					      struct cgroup_subsys *ss);
 static void css_release(struct percpu_ref *ref);
@@ -2844,6 +2847,17 @@ static int cgroup_attach_task(struct cgroup *dst_cgrp,
 
 	cgroup_migrate_finish(&preloaded_csets);
 
+	if (!ret && cgroup_on_dfl(dst_cgrp)) {
+		rcu_read_lock();
+		task = leader;
+		do {
+			cgroup_v2_freeze_task(task);
+			if (!threadgroup)
+				break;
+		} while_each_thread(leader, task);
+		rcu_read_unlock();
+	}
+
 	if (!ret)
 		trace_cgroup_attach_task(dst_cgrp, leader, threadgroup);
 
@@ -3511,6 +3525,110 @@ static int cgroup_events_show(struct seq_file *seq, void *v)
 	seq_printf(seq, "populated %d\n",
 		   cgroup_is_populated(seq_css(seq)->cgroup));
 	return 0;
+}
+
+/*
+ * cgroup.freeze of the default hierarchy, on top of the freezer that 4.4 has
+ * for suspend and cgroup v1. Unlike there a frozen task can be killed, see
+ * __refrigerator(). cgroup_mutex protects against migration and new children,
+ * cgroup_post_fork() takes care of new tasks.
+ *
+ * app_freezer=0: freezing is refused, Android then doesn't use it.
+ */
+static bool app_freezer __read_mostly = true;
+core_param(app_freezer, app_freezer, bool, 0644);
+
+bool cgroup_v2_freezing(struct task_struct *task)
+{
+	bool ret;
+
+	/* On its way out, let it go */
+	if ((task->flags & PF_EXITING) || __fatal_signal_pending(task))
+		return false;
+
+	rcu_read_lock();
+	ret = READ_ONCE(task_css_set(task)->dfl_cgrp->e_freeze);
+	rcu_read_unlock();
+	return ret;
+}
+
+/* Makes a task fit its cgroup after one of the two has changed */
+static void cgroup_v2_freeze_task(struct task_struct *task)
+{
+	if (cgroup_v2_freezing(task))
+		freeze_task(task);
+	else
+		__thaw_task(task);
+}
+
+static void cgroup_set_e_freeze(struct cgroup *cgrp, bool freeze)
+{
+	lockdep_assert_held(&cgroup_mutex);
+
+	if (cgrp->e_freeze == freeze)
+		return;
+	/* freezing() only looks at the cgroup while this isn't zero */
+	if (freeze)
+		atomic_inc(&system_freezing_cnt);
+	WRITE_ONCE(cgrp->e_freeze, freeze);
+	if (!freeze)
+		atomic_dec(&system_freezing_cnt);
+}
+
+static void cgroup_v2_freeze(struct cgroup *cgrp, bool freeze)
+{
+	struct cgroup_subsys_state *pos;
+	struct css_task_iter it;
+	struct task_struct *task;
+
+	cgrp->freeze = freeze;
+
+	/* parents first, the children look at them */
+	css_for_each_descendant_pre(pos, &cgrp->self) {
+		struct cgroup *c = pos->cgroup, *parent = cgroup_parent(c);
+
+		if (!(pos->flags & CSS_ONLINE))
+			continue;
+		freeze = c->freeze || (parent && parent->e_freeze);
+		if (c->e_freeze == freeze)
+			continue;
+		cgroup_set_e_freeze(c, freeze);
+
+		css_task_iter_start(pos, &it);
+		while ((task = css_task_iter_next(&it)))
+			cgroup_v2_freeze_task(task);
+		css_task_iter_end(&it);
+	}
+}
+
+static int cgroup_freeze_show(struct seq_file *seq, void *v)
+{
+	if (!app_freezer)
+		return -EOPNOTSUPP;
+	seq_printf(seq, "%d\n", seq_css(seq)->cgroup->freeze);
+	return 0;
+}
+
+static ssize_t cgroup_freeze_write(struct kernfs_open_file *of, char *buf,
+				   size_t nbytes, loff_t off)
+{
+	struct cgroup *cgrp;
+	int freeze, ret;
+
+	ret = kstrtoint(strstrip(buf), 0, &freeze);
+	if (ret)
+		return ret;
+	if (freeze < 0 || freeze > 1)
+		return -ERANGE;
+	if (freeze && !app_freezer)
+		return -EOPNOTSUPP;
+
+	cgrp = cgroup_kn_lock_live(of->kn, false);
+	if (!cgrp)
+		return -ENOENT;
+	cgroup_v2_freeze(cgrp, freeze);
+	cgroup_kn_unlock(of->kn);
+	return nbytes;
 }
 
 static int cgroup_file_open(struct kernfs_open_file *of)
@@ -4966,6 +5084,12 @@ static struct cftype cgroup_dfl_base_files[] = {
 		.file_offset = offsetof(struct cgroup, events_file),
 		.seq_show = cgroup_events_show,
 	},
+	{
+		.name = "cgroup.freeze",
+		.flags = CFTYPE_NOT_ON_ROOT,
+		.seq_show = cgroup_freeze_show,
+		.write = cgroup_freeze_write,
+	},
 	{ }	/* terminate */
 };
 
@@ -5384,6 +5508,7 @@ static int cgroup_mkdir(struct kernfs_node *parent_kn, const char *name,
 		goto out_destroy;
 	}
 	cgrp->kn = kn;
+	cgroup_set_e_freeze(cgrp, parent->e_freeze);
 
 	/*
 	 * This extra ref will be put in cgroup_free_fn() and guarantees
@@ -5545,6 +5670,7 @@ static int cgroup_destroy_locked(struct cgroup *cgrp)
 	 * the migration path.
 	 */
 	cgrp->self.flags &= ~CSS_ONLINE;
+	cgroup_set_e_freeze(cgrp, false);
 
 	spin_lock_irq(&css_set_lock);
 	list_for_each_entry(link, &cgrp->cset_links, cset_link)
@@ -6044,6 +6170,10 @@ void cgroup_post_fork(struct task_struct *child)
 	do_each_subsys_mask(ss, i, have_fork_callback) {
 		ss->fork(child);
 	} while_each_subsys_mask();
+
+	/* Its cgroup may have been frozen before @child was on the list */
+	if (cgroup_v2_freezing(child))
+		freeze_task(child);
 }
 
 /**
