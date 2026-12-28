@@ -1,0 +1,725 @@
+From 122c25f7a84e7a7f79ee22aac4e038e1a1780a8a Mon Sep 17 00:00:00 2001
+From: sostk <poudelswastik@gmail.com>
+Date: Tue, 29 Dec 2026 10:04:36 +1100
+Subject: [PATCH] Android: video pictures (YV12) on v7, one texture per plane,
+ turned into RGB by the shader
+
+---
+ mesa-glue/src/vulkan/runtime/meson.build |  1 +
+ src/vk/mali_android.c                    | 65 +++++++++++++++++++++---
+ src/vk/mali_descriptor_set.c             | 18 +++++++
+ src/vk/mali_descriptor_set_layout.c      | 14 ++++-
+ src/vk/mali_descriptor_set_layout.h      |  7 ++-
+ src/vk/mali_formats.c                    |  5 +-
+ src/vk/mali_image.c                      | 23 ++++++++-
+ src/vk/mali_image.h                      | 12 ++++-
+ src/vk/mali_image_view.c                 | 26 +++++++++-
+ src/vk/mali_nir_lower_descriptors_v7.c   | 48 +++++++++++++----
+ src/vk/mali_physical_device.c            |  6 +++
+ src/vk/mali_sampler.c                    |  5 +-
+ src/vk/mali_wsi.c                        | 47 +++++++++++++++++
+ src/vk/mali_wsi.h                        |  8 +++
+ 14 files changed, 256 insertions(+), 29 deletions(-)
+
+diff --git a/mesa-glue/src/vulkan/runtime/meson.build b/mesa-glue/src/vulkan/runtime/meson.build
+index c374181..5e5428b 100644
+--- a/mesa-glue/src/vulkan/runtime/meson.build
++++ b/mesa-glue/src/vulkan/runtime/meson.build
+@@ -249,6 +249,7 @@ idep_vulkan_lite_runtime = declare_dependency(
+ # the GLSL type singleton that NIR needs, as in Mesa's full runtime.
+ _runtime_names = [
+   'vk_nir.c',
++  'vk_nir_convert_ycbcr.c',
+   'vk_nir_lower_descriptor_heaps.c',
+   'vk_pipeline.c',
+   'vk_pipeline_cache.c',
+diff --git a/src/vk/mali_android.c b/src/vk/mali_android.c
+index bbf6283..7bc4710 100644
+--- a/src/vk/mali_android.c
++++ b/src/vk/mali_android.c
+@@ -35,6 +35,7 @@
+ #include "util/u_atomic.h"
+ #include "util/u_call_once.h"
+ #include "util/u_math.h"
++#include "vk_common_entrypoints.h"
+ #include "vk_format.h"
+ #include "vk_log.h"
+ #include "vk_util.h"
+@@ -460,8 +461,18 @@ mali_android_ahb_ref(struct AHardwareBuffer *ahb, bool acquire)
+ }
+ 
+ static void
+-format_properties(VkFormat format, VkFormatFeatureFlags features, void *pnext)
++format_properties(VkFormat format, VkFormatFeatureFlags features, uint32_t height, void *pnext)
+ {
++   /* A video picture has no Vulkan format of its own for the caller. The
++    * buffer does not say which colours it has: HD video is BT.709, smaller
++    * is BT.601, always the short range. */
++   const bool yuv = format == MALI_YUV_FORMAT;
++   const VkSamplerYcbcrModelConversion model =
++      !yuv ? VK_SAMPLER_YCBCR_MODEL_CONVERSION_RGB_IDENTITY :
++      height >= 720 ? VK_SAMPLER_YCBCR_MODEL_CONVERSION_YCBCR_709 :
++                      VK_SAMPLER_YCBCR_MODEL_CONVERSION_YCBCR_601;
++   const VkSamplerYcbcrRange range =
++      yuv ? VK_SAMPLER_YCBCR_RANGE_ITU_NARROW : VK_SAMPLER_YCBCR_RANGE_ITU_FULL;
+    const VkComponentMapping identity = {
+       VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY,
+       VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY,
+@@ -470,24 +481,24 @@ format_properties(VkFormat format, VkFormatFeatureFlags features, void *pnext)
+       switch (stype) {
+       case VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_FORMAT_PROPERTIES_ANDROID: {
+          VkAndroidHardwareBufferFormatPropertiesANDROID *f = (void *)ext;
+-         f->format = format;
++         f->format = yuv ? VK_FORMAT_UNDEFINED : format;
+          f->externalFormat = format;     /* non-zero for an image buffer */
+          f->formatFeatures = features;
+          f->samplerYcbcrConversionComponents = identity;
+-         f->suggestedYcbcrModel = VK_SAMPLER_YCBCR_MODEL_CONVERSION_RGB_IDENTITY;
+-         f->suggestedYcbcrRange = VK_SAMPLER_YCBCR_RANGE_ITU_FULL;
++         f->suggestedYcbcrModel = model;
++         f->suggestedYcbcrRange = range;
+          f->suggestedXChromaOffset = VK_CHROMA_LOCATION_MIDPOINT;
+          f->suggestedYChromaOffset = VK_CHROMA_LOCATION_MIDPOINT;
+          break;
+       }
+       case VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_FORMAT_PROPERTIES_2_ANDROID: {
+          VkAndroidHardwareBufferFormatProperties2ANDROID *f = (void *)ext;
+-         f->format = format;
++         f->format = yuv ? VK_FORMAT_UNDEFINED : format;
+          f->externalFormat = format;
+          f->formatFeatures = features;
+          f->samplerYcbcrConversionComponents = identity;
+-         f->suggestedYcbcrModel = VK_SAMPLER_YCBCR_MODEL_CONVERSION_RGB_IDENTITY;
+-         f->suggestedYcbcrRange = VK_SAMPLER_YCBCR_RANGE_ITU_FULL;
++         f->suggestedYcbcrModel = model;
++         f->suggestedYcbcrRange = range;
+          f->suggestedXChromaOffset = VK_CHROMA_LOCATION_MIDPOINT;
+          f->suggestedYChromaOffset = VK_CHROMA_LOCATION_MIDPOINT;
+          break;
+@@ -535,6 +546,26 @@ mali_GetAndroidHardwareBufferPropertiesANDROID(VkDevice _device,
+                           "implementation-defined formats need VkExternalFormatANDROID and a "
+                           "sampler Ycbcr conversion; depth and stencil are not supported)",
+                           d.format);
++      if (format == MALI_YUV_FORMAT) {
++         uint64_t offset[3], bytes;
++         uint32_t stride[3];
++         const int64_t total = pdev->arch == 7 &&
++                               mali_ahb_yuv_planes(&d, &fd, offset, stride, &bytes) ?
++                                  mali_dmabuf_fd_size(fd) : 0;
++         if (total <= 0)
++            return vk_errorf(dev, VK_ERROR_INVALID_EXTERNAL_HANDLE,
++                             "video buffer of %ux%u, stride %u is not laid out for the GPU",
++                             d.width, d.height, d.stride);
++         pProperties->allocationSize = (uint64_t)total;
++         pProperties->memoryTypeBits = MALI_MEMORY_TYPES_HOST_VISIBLE;
++         format_properties(format, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
++                                   VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
++                                   VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_LINEAR_FILTER_BIT |
++                                   VK_FORMAT_FEATURE_MIDPOINT_CHROMA_SAMPLES_BIT |
++                                   VK_FORMAT_FEATURE_COSITED_CHROMA_SAMPLES_BIT,
++                           d.height, pProperties->pNext);
++         return VK_SUCCESS;
++      }
+       features = mali_format_image_features(pdev, format);
+       if (!(features & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT))
+          return vk_errorf(dev, VK_ERROR_INVALID_EXTERNAL_HANDLE,
+@@ -561,7 +592,7 @@ mali_GetAndroidHardwareBufferPropertiesANDROID(VkDevice _device,
+    }
+    pProperties->allocationSize = size;
+    pProperties->memoryTypeBits = MALI_MEMORY_TYPES_HOST_VISIBLE;
+-   format_properties(format, features, pProperties->pNext);
++   format_properties(format, features, d.height, pProperties->pNext);
+    return VK_SUCCESS;
+ }
+ 
+@@ -581,3 +612,21 @@ mali_GetMemoryAndroidHardwareBufferANDROID(VkDevice _device,
+    *pBuffer = mem->ahb;
+    return VK_SUCCESS;
+ }
++
++/* The runtime here does not read Android's external format: it is the
++ * VkFormat (format_properties). Components are ignored for one. */
++VKAPI_ATTR VkResult VKAPI_CALL
++mali_CreateSamplerYcbcrConversion(VkDevice _device,
++                                  const VkSamplerYcbcrConversionCreateInfo *pCreateInfo,
++                                  const VkAllocationCallbacks *pAllocator,
++                                  VkSamplerYcbcrConversion *pYcbcrConversion)
++{
++   VkSamplerYcbcrConversionCreateInfo info = *pCreateInfo;
++   const VkExternalFormatANDROID *ef =
++      vk_find_struct_const(pCreateInfo->pNext, EXTERNAL_FORMAT_ANDROID);
++   if (ef && ef->externalFormat && info.format == VK_FORMAT_UNDEFINED) {
++      info.format = (VkFormat)ef->externalFormat;
++      info.components = (VkComponentMapping){0};
++   }
++   return vk_common_CreateSamplerYcbcrConversion(_device, &info, pAllocator, pYcbcrConversion);
++}
+diff --git a/src/vk/mali_descriptor_set.c b/src/vk/mali_descriptor_set.c
+index 37f5177..38cc286 100644
+--- a/src/vk/mali_descriptor_set.c
++++ b/src/vk/mali_descriptor_set.c
+@@ -206,6 +206,21 @@ write_slot(const struct mali_descriptor_set *set, uint32_t binding, uint32_t ele
+    set_store(set, slot_ptr(set, binding, elem, sub), desc, MALI_DESCRIPTOR_SIZE);
+ }
+ 
++/* The textures of planes 1 and 2 behind plane 0's. A view without them (a
++ * normal picture, or none) gets plane 0's texture there again. */
++static void
++write_chroma(const struct mali_descriptor_set *set, const struct mali_image_view *view,
++             uint32_t binding, uint32_t elem)
++{
++   const struct mali_descriptor_set_binding_layout *bl = &set->layout->bindings[binding];
++   uint8_t *first = slot_ptr(set, binding, elem, MALI_SUBDESC_TEXTURE);
++   for (uint32_t p = 1; p < bl->textures_per_desc; p++) {
++      const void *desc = view && view->has_chroma_tex && p < 3 ?
++                            (const void *)view->chroma_tex[p - 1] : set_load_ptr(set, first);
++      set_store(set, first + p * MALI_DESCRIPTOR_SIZE, desc, MALI_DESCRIPTOR_SIZE);
++   }
++}
++
+ /* A null image view or sampler. On v9+ a Null descriptor, which the
+  * hardware reads as zero and the shader's size queries test for
+  * (nullDescriptor, mali_physical_device.c null_descriptor_for_arch). */
+@@ -310,6 +325,9 @@ write_image(const struct mali_descriptor_set *set, const VkDescriptorImageInfo *
+       write_slot(set, binding, elem, sub, view->tex);
+    else
+       write_null_v7(set, binding, elem, sub, type);
++   if (type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER &&
++       set->layout->bindings[binding].textures_per_desc > 1)
++      write_chroma(set, view, binding, elem);
+ }
+ 
+ /* Sizes are rounded up to 16 bytes (uniform) or 4 (storage), as panvk:
+diff --git a/src/vk/mali_descriptor_set_layout.c b/src/vk/mali_descriptor_set_layout.c
+index d783191..0358bfc 100644
+--- a/src/vk/mali_descriptor_set_layout.c
++++ b/src/vk/mali_descriptor_set_layout.c
+@@ -16,6 +16,7 @@
+ 
+ #include "vk_descriptors.h"
+ #include "vk_alloc.h"
++#include "vk_format.h"
+ #include "vk_log.h"
+ #include "vk_util.h"
+ 
+@@ -97,6 +98,7 @@ mali_CreateDescriptorSetLayout(VkDevice _device,
+    VK_MULTIALLOC_DECL(&ma, struct mali_descriptor_set_binding_layout, blayouts,
+                       binding_count);
+    VK_MULTIALLOC_DECL(&ma, struct mali_hw_desc, samplers, immutable_count);
++   VK_MULTIALLOC_DECL(&ma, struct vk_ycbcr_conversion_state, conversions, immutable_count);
+ 
+    if (!vk_descriptor_set_layout_multizalloc(&dev->vk, &ma, pCreateInfo)) {
+       vk_destroy_sorted_bindings(&dev->vk, pAllocator, sorted);
+@@ -150,8 +152,16 @@ mali_CreateDescriptorSetLayout(VkDevice _device,
+          for (uint32_t j = 0; j < b->descriptorCount; j++) {
+             VK_FROM_HANDLE(mali_sampler, sampler, b->pImmutableSamplers[j]);
+             samplers[j] = sampler->desc;
++            if (sampler->vk.ycbcr_conversion) {
++               conversions[j] = sampler->vk.ycbcr_conversion->state;
++               bl->conversions = conversions;
++               if (bl->textures_per_desc)
++                  bl->textures_per_desc = MAX2(bl->textures_per_desc,
++                                               vk_format_get_plane_count(conversions[j].format));
++            }
+          }
+          samplers += b->descriptorCount;
++         conversions += b->descriptorCount;
+          layout->has_immutable_samplers = true;
+       }
+ 
+@@ -207,6 +217,8 @@ mali_CreateDescriptorSetLayout(VkDevice _device,
+       _mesa_blake3_update(&ctx, &bl->desc_count, sizeof(bl->desc_count));
+       _mesa_blake3_update(&ctx, &bl->textures_per_desc, sizeof(bl->textures_per_desc));
+       _mesa_blake3_update(&ctx, &bl->samplers_per_desc, sizeof(bl->samplers_per_desc));
++      if (bl->conversions)
++         _mesa_blake3_update(&ctx, bl->conversions, bl->desc_count * sizeof(*bl->conversions));
+    }
+    _mesa_blake3_final(&ctx, layout->vk.blake3);
+ 
+@@ -263,7 +275,7 @@ mali_GetDescriptorSetLayoutSupport(VkDevice _device,
+             binding_slots = mali_iub_desc_count(count);
+          break;
+       case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
+-         binding_slots = 2ull * count;
++         binding_slots = (b->pImmutableSamplers ? 4ull : 2ull) * count;
+          break;
+       default:
+          binding_slots = count;
+diff --git a/src/vk/mali_descriptor_set_layout.h b/src/vk/mali_descriptor_set_layout.h
+index d2c6c50..ff0da7d 100644
+--- a/src/vk/mali_descriptor_set_layout.h
++++ b/src/vk/mali_descriptor_set_layout.h
+@@ -32,6 +32,7 @@
+ #include <stdint.h>
+ 
+ #include "vk_descriptor_set_layout.h"
++#include "vk_ycbcr_conversion.h"
+ 
+ /* One hardware descriptor. */
+ #define MALI_DESCRIPTOR_SIZE 32
+@@ -88,13 +89,15 @@ struct mali_descriptor_set_binding_layout {
+    /* First slot in the set; for dynamic buffers, the index among the set's
+     * dynamic buffers. */
+    uint32_t desc_idx;
+-   uint32_t textures_per_desc;  /* 1 if the type has a texture, else 0 */
++   uint32_t textures_per_desc;  /* 1 if the type has a texture (3 with a YUV
++                                 * sampler, one per plane), else 0 */
+    uint32_t samplers_per_desc;  /* 1 if the type has a sampler, else 0 */
+    /* The Sampler descriptors of pImmutableSamplers (desc_count entries),
+     * copied at layout creation so the samplers may be destroyed afterwards,
+     * or NULL. Written into every set at allocation; the shader side does
+-    * not use them (no YCbCr conversion). */
++    * not use them, but the conversions of YUV samplers (format 0: none). */
+    const struct mali_hw_desc *immutable_samplers;
++   const struct vk_ycbcr_conversion_state *conversions;
+    /* An inline uniform block's size in bytes (its descriptorCount). */
+    uint32_t iub_size;
+ };
+diff --git a/src/vk/mali_formats.c b/src/vk/mali_formats.c
+index 411cc22..93f04cd 100644
+--- a/src/vk/mali_formats.c
++++ b/src/vk/mali_formats.c
+@@ -46,6 +46,9 @@ mali_format_planes(VkFormat format, enum pipe_format planes[MALI_IMAGE_MAX_PLANE
+       planes[0] = PIPE_FORMAT_Z24X8_UNORM;
+       planes[1] = PIPE_FORMAT_S8_UINT;
+       return 2;
++   case MALI_YUV_FORMAT:
++      planes[0] = planes[1] = planes[2] = PIPE_FORMAT_R8_UNORM;
++      return 3;
+    default:
+       break;
+    }
+@@ -392,7 +395,7 @@ mali_GetPhysicalDeviceImageFormatProperties2(VkPhysicalDevice physicalDevice,
+       }
+       case VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_IMAGE_FORMAT_PROPERTIES: {
+          VkSamplerYcbcrConversionImageFormatProperties *y = ext;
+-         y->combinedImageSamplerDescriptorCount = 1;
++         y->combinedImageSamplerDescriptorCount = MAX2(vk_format_get_plane_count(pInfo->format), 1);
+          break;
+       }
+       default:
+diff --git a/src/vk/mali_image.c b/src/vk/mali_image.c
+index fdb96bf..3582b26 100644
+--- a/src/vk/mali_image.c
++++ b/src/vk/mali_image.c
+@@ -373,6 +373,13 @@ image_layout(struct mali_device *dev, struct mali_image *image,
+       return layout_error(report, dev, VK_ERROR_OUT_OF_DEVICE_MEMORY,
+                           "images of format %d are not supported", image->vk.format);
+    const unsigned arch = pdev->arch;
++   const bool yuv = image->vk.format == MALI_YUV_FORMAT;
++   if (yuv && (arch != 7 || image->vk.image_type != VK_IMAGE_TYPE_2D || image->vk.mip_levels != 1 ||
++               image->vk.array_layers != 1 || image->vk.samples != 1 ||
++               !(image->vk.external_handle_types &
++                 VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID)))
++      return layout_error(report, dev, VK_ERROR_OUT_OF_DEVICE_MEMORY,
++                          "YUV images are only for one hardware buffer picture");
+    image->vk.drm_format_mod = choose_modifier(image, formats, arch, pdev->afbc, pCreateInfo);
+    /* CRC on the command-stream archs (v10, v11 and v12). Not on v7 and v9
+     * yet: the job manager cannot update the CRC state from the GPU, and the
+@@ -393,8 +400,8 @@ image_layout(struct mali_device *dev, struct mali_image *image,
+       const struct mali_image_layout_info info = {
+          .format = formats[p],
+          .modifier = image->vk.drm_format_mod,
+-         .width = image->vk.extent.width,
+-         .height = image->vk.extent.height,
++         .width = DIV_ROUND_UP(image->vk.extent.width, yuv && p ? 2 : 1),
++         .height = DIV_ROUND_UP(image->vk.extent.height, yuv && p ? 2 : 1),
+          .depth = image->vk.extent.depth,
+          .samples = image->vk.samples,
+          .levels = image->vk.mip_levels,
+@@ -432,6 +439,18 @@ mali_CreateImage(VkDevice _device, const VkImageCreateInfo *pCreateInfo,
+ {
+    VK_FROM_HANDLE(mali_device, dev, _device);
+ 
++#ifdef VK_USE_PLATFORM_ANDROID_KHR
++   /* The runtime here does not read Android's external format. */
++   VkImageCreateInfo named;
++   const VkExternalFormatANDROID *ef =
++      vk_find_struct_const(pCreateInfo->pNext, EXTERNAL_FORMAT_ANDROID);
++   if (ef && ef->externalFormat && pCreateInfo->format == VK_FORMAT_UNDEFINED) {
++      named = *pCreateInfo;
++      named.format = (VkFormat)ef->externalFormat;
++      pCreateInfo = &named;
++   }
++#endif
++
+    struct mali_image *image =
+       vk_image_create(&dev->vk, pCreateInfo, pAllocator, sizeof(*image));
+    if (!image)
+diff --git a/src/vk/mali_image.h b/src/vk/mali_image.h
+index cd860e0..b99cedf 100644
+--- a/src/vk/mali_image.h
++++ b/src/vk/mali_image.h
+@@ -29,8 +29,10 @@ struct mali_device_memory;
+ struct mali_physical_device;
+ 
+ /* Depth and stencil of a combined format live in two planes (as panvk and
+- * the blob do). Multi-planar YUV is not supported. */
+-#define MALI_IMAGE_MAX_PLANES 2
++ * the blob do). The third plane is for Android's YV12 video pictures on v7
++ * (MALI_YUV_FORMAT), which only come from hardware buffers. */
++#define MALI_IMAGE_MAX_PLANES 3
++#define MALI_YUV_FORMAT VK_FORMAT_G8_B8_R8_3PLANE_420_UNORM
+ 
+ /* log2(16384) + 1: maxImageDimension* is 16384. */
+ #define MALI_IMAGE_MAX_LEVELS 15
+@@ -241,6 +243,10 @@ mali_image_aspect_plane(const struct mali_image *image, VkImageAspectFlags aspec
+ {
+    if (aspect == VK_IMAGE_ASPECT_STENCIL_BIT)
+       return image->plane_count - 1;
++   if (aspect == VK_IMAGE_ASPECT_PLANE_1_BIT)
++      return 1;
++   if (aspect == VK_IMAGE_ASPECT_PLANE_2_BIT)
++      return 2;
+    return 0;
+ }
+ 
+@@ -258,6 +264,8 @@ struct mali_image_view {
+     * Zero when the view has no such usage. Each points at plane
+     * descriptors in plane_descs. */
+    uint32_t tex[8];
++   uint32_t chroma_tex[2][8];   /* planes 1 and 2 of a YUV view */
++   bool has_chroma_tex;
+    uint32_t storage_tex[8];
+    bool has_tex, has_storage_tex;
+    bool astc_narrow;
+diff --git a/src/vk/mali_image_view.c b/src/vk/mali_image_view.c
+index a76134b..e60f3f4 100644
+--- a/src/vk/mali_image_view.c
++++ b/src/vk/mali_image_view.c
+@@ -460,6 +460,10 @@ view_extent(const struct view_src *src)
+       .height = u_minify(image->vk.extent.height, src->first_level),
+       .depth = u_minify(image->vk.extent.depth, src->first_level),
+    };
++   if (image->vk.format == MALI_YUV_FORMAT && src->plane) {
++      e.width = DIV_ROUND_UP(e.width, 2);
++      e.height = DIV_ROUND_UP(e.height, 2);
++   }
+    const enum pipe_format ifmt = image->planes[src->plane].format;
+    if (util_format_is_compressed(ifmt) && !util_format_is_compressed(src->format)) {
+       e.width = DIV_ROUND_UP(e.width, util_format_get_blockwidth(ifmt));
+@@ -638,6 +642,7 @@ MALI_PER_ARCH(image_view_init_descs)(struct mali_device *dev, struct mali_image_
+ 
+    /* Depth/stencil views read one plane: depth if the view has the depth
+     * aspect (a view with both is only an attachment), else stencil. */
++   bool yuv = false;
+    unsigned char swizzle[4];
+    vk_component_mapping_to_pipe_swizzle(view->vk.swizzle, swizzle);
+    if (view->vk.aspects & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {
+@@ -653,6 +658,16 @@ MALI_PER_ARCH(image_view_init_descs)(struct mali_device *dev, struct mali_image_
+       unsigned char composed[4];
+       util_format_compose_swizzles(r001, swizzle, composed);
+       memcpy(swizzle, composed, sizeof(swizzle));
++   } else if (image->vk.format == MALI_YUV_FORMAT) {
++      /* One texture per plane, put together by the shader (Mesa's
++       * nir_vk_lower_ycbcr_tex), which also applies the swizzle. */
++      static const unsigned char xyzw[4] = {
++         PIPE_SWIZZLE_X, PIPE_SWIZZLE_Y, PIPE_SWIZZLE_Z, PIPE_SWIZZLE_W,
++      };
++      memcpy(swizzle, xyzw, sizeof(swizzle));
++      yuv = util_bitcount(view->vk.aspects) == 3;
++      src.plane = yuv ? 0 : mali_image_aspect_plane(image, view->vk.aspects);
++      src.format = PIPE_FORMAT_R8_UNORM;
+    } else {
+       src.plane = 0;
+       src.format = vk_format_to_pipe_format(view->vk.view_format);
+@@ -683,7 +698,7 @@ MALI_PER_ARCH(image_view_init_descs)(struct mali_device *dev, struct mali_image_
+    const unsigned per_view =
+       (src.dim == MALI_TEXTURE_DIMENSION_3D ? 1 : src.layers) * src.levels * PLANE_DESC_SIZE;
+ #endif
+-   const uint64_t size = (want_tex ? per_view : 0) + (want_storage ? per_view : 0);
++   const uint64_t size = (want_tex ? per_view * (yuv ? 3 : 1) : 0) + (want_storage ? per_view : 0);
+ 
+    enum mali_kbase_result r =
+       mali_bo_pool_alloc(&dev->desc_pool, size, PLANE_DESC_SIZE, &view->plane_descs);
+@@ -700,6 +715,15 @@ MALI_PER_ARCH(image_view_init_descs)(struct mali_device *dev, struct mali_image_
+       view->has_tex = true;
+       cpu += per_view;
+       gpu += per_view;
++      for (unsigned p = 1; yuv && p < 3; p++) {
++         struct view_src c = src;
++         c.plane = p;
++         emit_planes(&c, cpu);
++         pack_texture(&c, swizzle, gpu, 0.0f, false, view->chroma_tex[p - 1]);
++         cpu += per_view;
++         gpu += per_view;
++      }
++      view->has_chroma_tex = yuv;
+    }
+    if (want_storage) {
+       static const unsigned char rgba[4] = {
+diff --git a/src/vk/mali_nir_lower_descriptors_v7.c b/src/vk/mali_nir_lower_descriptors_v7.c
+index 993ba8c..ba96fc6 100644
+--- a/src/vk/mali_nir_lower_descriptors_v7.c
++++ b/src/vk/mali_nir_lower_descriptors_v7.c
+@@ -41,7 +41,8 @@
+  * writes through them need no shader code; the queries above test for the
+  * null Texture's mark or the null image's texel size of 0 and answer 0.
+  *
+- * Left out of panvk's: YCbCr conversion and multi-plane descriptors.
++ * A YUV sampler's binding has one texture per plane, followed by the
++ * sampler; Mesa's nir_vk_lower_ycbcr_tex reads and converts them.
+  */
+ 
+ #include "mali_shader.h"
+@@ -51,6 +52,7 @@
+ #include "nir_builder.h"
+ #include "util/hash_table.h"
+ 
++#include "vk_nir_convert_ycbcr.h"
+ #include "vk_pipeline.h"
+ 
+ struct desc_map {
+@@ -124,6 +126,14 @@ table_of(const struct mali_descriptor_set_binding_layout *bl, bool sampler_subde
+    }
+ }
+ 
++/* Table entries of one element: its planes for a texture. */
++static uint32_t
++entries_per_elem(const struct mali_descriptor_set_binding_layout *bl, bool sampler_subdesc)
++{
++   return bl->type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER && !sampler_subdesc ?
++             bl->textures_per_desc : 1;
++}
++
+ static struct desc_map *
+ map_of(struct lower_desc_ctx *ctx, const struct mali_descriptor_set_binding_layout *bl,
+        bool sampler_subdesc)
+@@ -571,12 +581,11 @@ lower_tex(nir_builder *b, nir_tex_instr *tex, struct lower_desc_ctx *ctx)
+          nir_tex_instr_remove_src(tex, offset_src);
+    }
+ 
++   nir_def *plane_ssa = nir_steal_tex_src(tex, nir_tex_src_plane);
++   const uint32_t plane = plane_ssa ? nir_src_as_uint(nir_src_for_ssa(plane_ssa)) : 0;
++
+    int sampler_src_idx = nir_tex_instr_src_index(tex, nir_tex_src_sampler_deref);
+    if (sampler_src_idx >= 0) {
+-      nir_def *plane = nir_steal_tex_src(tex, nir_tex_src_plane);
+-      assert(!plane || nir_src_as_uint(nir_src_for_ssa(plane)) == 0);
+-      (void)plane;
+-
+       nir_deref_instr *deref = nir_src_as_deref(tex->src[sampler_src_idx].src);
+       nir_tex_instr_remove_src(tex, sampler_src_idx);
+ 
+@@ -635,7 +644,7 @@ lower_tex(nir_builder *b, nir_tex_instr *tex, struct lower_desc_ctx *ctx)
+ 
+       if ((int)set == ctx->direct_set) {
+          const struct mali_descriptor_set_binding_layout *bl = binding_layout(ctx, set, binding);
+-         const uint32_t slot = mali_desc_index(bl, index_imm, MALI_SUBDESC_TEXTURE);
++         const uint32_t slot = mali_desc_index(bl, index_imm, MALI_SUBDESC_TEXTURE) + plane;
+          if (index_ssa) {
+             nir_tex_instr_add_src(tex, nir_tex_src_texture_offset,
+                                   nir_iadd_imm(b, nir_imul_imm(b, index_ssa, mali_desc_stride(bl)),
+@@ -646,11 +655,13 @@ lower_tex(nir_builder *b, nir_tex_instr *tex, struct lower_desc_ctx *ctx)
+          return true;
+       }
+ 
++      const uint32_t per_elem = entries_per_elem(binding_layout(ctx, set, binding), false);
+       const uint32_t texture_index =
+-         shader_desc_idx(ctx, set, binding, MALI_SUBDESC_TEXTURE) + index_imm;
++         shader_desc_idx(ctx, set, binding, MALI_SUBDESC_TEXTURE) + index_imm * per_elem + plane;
+       if (index_ssa) {
+          nir_tex_instr_add_src(tex, nir_tex_src_texture_offset,
+-                               nir_iadd_imm(b, index_ssa, texture_index));
++                               nir_iadd_imm(b, nir_imul_imm(b, index_ssa, per_elem),
++                                            texture_index));
+       } else {
+          tex->texture_index = texture_index;
+       }
+@@ -787,7 +798,8 @@ record_binding(struct lower_desc_ctx *ctx, uint32_t set, uint32_t binding, enum
+       return;
+ 
+    _mesa_hash_table_u64_insert(ctx->ht, id.ht_key, (void *)(uintptr_t)new_count);
+-   map_of(ctx, bl, sampler_subdesc)->count += new_count - old_count;
++   map_of(ctx, bl, sampler_subdesc)->count +=
++      (new_count - old_count) * entries_per_elem(bl, sampler_subdesc);
+ }
+ 
+ static bool
+@@ -914,7 +926,8 @@ fill_copy_descs(struct lower_desc_ctx *ctx, uint32_t set, uint32_t binding, bool
+                               bl->desc_idx + i :
+                               mali_desc_index(bl, i, sampler_subdesc ? MALI_SUBDESC_SAMPLER :
+                                                                         MALI_SUBDESC_TEXTURE);
+-      map->map[map->count++] = MALI_COPY_DESC_HANDLE(set, src);
++      for (uint32_t p = 0; p < entries_per_elem(bl, sampler_subdesc); p++)
++         map->map[map->count++] = MALI_COPY_DESC_HANDLE(set, src + p);
+    }
+    return first;
+ }
+@@ -960,6 +973,19 @@ create_copy_table(struct lower_desc_ctx *ctx, uint32_t **table_out)
+    return true;
+ }
+ 
++static const struct vk_ycbcr_conversion_state *
++lookup_conversion(const void *data, uint32_t set, uint32_t binding, uint32_t elem)
++{
++   const struct lower_desc_ctx *ctx = data;
++   if (set >= MALI_MAX_SETS || !ctx->set_layouts[set] ||
++       binding >= ctx->set_layouts[set]->binding_count)
++      return NULL;
++   const struct mali_descriptor_set_binding_layout *bl =
++      &ctx->set_layouts[set]->bindings[binding];
++   return bl->conversions && elem < bl->desc_count && bl->conversions[elem].format ?
++             &bl->conversions[elem] : NULL;
++}
++
+ bool
+ mali_nir_lower_descriptors_v7(nir_shader *nir, const struct vk_pipeline_robustness_state *rs,
+                               nir_address_format ssbo_addr_format,
+@@ -995,6 +1021,8 @@ mali_nir_lower_descriptors_v7(nir_shader *nir, const struct vk_pipeline_robustne
+       if (layout->set_layouts[i])
+          ctx.set_layouts[i] = mali_descriptor_set_layout(layout->set_layouts[i]);
+    }
++   /* Before the bindings are counted: it adds a read per plane. */
++   NIR_PASS(_, nir, nir_vk_lower_ycbcr_tex, lookup_conversion, &ctx);
+    NIR_PASS(_, nir, nir_shader_instructions_pass, scan_tex_sets, nir_metadata_all, &ctx);
+    choose_direct_set(&ctx);
+ 
+diff --git a/src/vk/mali_physical_device.c b/src/vk/mali_physical_device.c
+index 39a16d4..6083915 100644
+--- a/src/vk/mali_physical_device.c
++++ b/src/vk/mali_physical_device.c
+@@ -1264,6 +1264,8 @@ device_extensions_for_arch(uint32_t arch)
+ #ifndef __ANDROID__
+    /* For Arm's older WSI layer only (arm_wsi_layer_loaded). */
+    ext.KHR_sampler_ycbcr_conversion = arm_wsi_layer_loaded();
++#else
++   ext.KHR_sampler_ycbcr_conversion = arch == 7;
+ #endif
+ 
+    /* Float controls: v7 as float_controls_for_arch says, v9 and later as
+@@ -1535,6 +1537,10 @@ get_features(struct vk_features *f, uint32_t arch)
+       /* Vulkan 1.1: multiview is required of a 1.1 device. */
+       .multiview = true,
+ 
++#ifdef __ANDROID__
++      /* Video pictures (YV12 hardware buffers). */
++      .samplerYcbcrConversion = arch == 7,
++#endif
+       .shaderDrawParameters = draw_parameters_for_arch(arch),
+       .variablePointers = variable_pointers_for_arch(arch),
+       .variablePointersStorageBuffer = variable_pointers_for_arch(arch),
+diff --git a/src/vk/mali_sampler.c b/src/vk/mali_sampler.c
+index 882928a..14697c0 100644
+--- a/src/vk/mali_sampler.c
++++ b/src/vk/mali_sampler.c
+@@ -8,7 +8,7 @@
+  * at creation as panvk does (panvk_vX_sampler.c, MIT), built per arch. The
+  * blob packs the same fields; the two value differences are settled in
+  * panvk's favour (round-to-nearest-even, and the compare function of a
+- * non-comparison sampler). No YCbCr conversion (not advertised). Custom
++ * non-comparison sampler). YCbCr conversion on v7 only, for Android. Custom
+  * border colours come from Mesa's runtime like the standard ones.
+  * v9's Sampler has no reduction mode (min/max filtering is not advertised
+  * there).
+@@ -149,7 +149,8 @@ MALI_PER_ARCH(CreateSampler)(VkDevice _device, const VkSamplerCreateInfo *pCreat
+    if (!sampler)
+       return vk_error(dev, VK_ERROR_OUT_OF_HOST_MEMORY);
+ 
+-   if (sampler->vk.ycbcr_conversion) {
++   /* v7: the shader converts (mali_nir_lower_descriptors_v7.c). */
++   if (sampler->vk.ycbcr_conversion && PAN_ARCH != 7) {
+       vk_sampler_destroy(&dev->vk, pAllocator, &sampler->vk);
+       return vk_errorf(dev, VK_ERROR_FEATURE_NOT_PRESENT,
+                        "samplers with a YCbCr conversion are not supported");
+diff --git a/src/vk/mali_wsi.c b/src/vk/mali_wsi.c
+index 4bc24b8..fbf102e 100644
+--- a/src/vk/mali_wsi.c
++++ b/src/vk/mali_wsi.c
+@@ -608,6 +608,9 @@ VkFormat
+ mali_ahb_vk_format(uint32_t ahb_format)
+ {
+    switch (ahb_format) {
++   case MALI_AHB_FORMAT_YV12:
++   case MALI_AHB_FORMAT_YCBCR_420_888:
++      return MALI_YUV_FORMAT;
+    case MALI_AHB_FORMAT_R8G8B8A8_UNORM:
+    case MALI_AHB_FORMAT_R8G8B8X8_UNORM:
+       return VK_FORMAT_R8G8B8A8_UNORM;
+@@ -767,6 +770,25 @@ mali_ahb_handle_layout(const struct mali_ahb_desc *d, uint64_t wanted,
+    }
+ }
+ 
++bool
++mali_ahb_yuv_planes(const struct mali_ahb_desc *d, int *fd, uint64_t offset[3],
++                    uint32_t stride[3], uint64_t *size)
++{
++   const int *h = d->handle;
++   if (!h || h[1] != 1 || h[2] < 6 || (uint32_t)h[4] != O20N_GRALLOC_MAGIC || d->layers != 1)
++      return false;
++   const uint64_t y = d->stride, c = align64(y / 2, 16), rows = align64(d->height, 2);
++   *fd = h[3];
++   offset[0] = 0;
++   offset[2] = y * rows;
++   offset[1] = offset[2] + c * (rows / 2);
++   *size = offset[1] + c * (rows / 2);
++   stride[0] = y;
++   stride[1] = stride[2] = c;
++   return y >= d->width && *size <= (uint32_t)h[9] && !(y % 64) && !(c % 64) &&
++          !(offset[1] % 64) && !(offset[2] % 64);
++}
++
+ /* An AFBC buffer laid out as MALI_MOD_AFBC (mali_ahb_handle_layout): the
+  * image takes that layout if it could have it as an attachment of ours
+  * (mali_image.c's can_use_afbc, less the usage, size and single layer it
+@@ -830,6 +852,31 @@ mali_wsi_ahb_image_layout(struct mali_device *dev, struct mali_image *image,
+       return wsi_errorf(dev, VK_ERROR_INVALID_EXTERNAL_HANDLE,
+                        "hardware buffer of format %u for an image of format %d", d->format,
+                        vi->format);
++   if (vi->format == MALI_YUV_FORMAT) {
++      uint64_t offset[3];
++      uint32_t stride[3];
++      if (vi->extent.width != d->width || vi->extent.height != d->height ||
++          !mali_ahb_yuv_planes(d, fd, offset, stride, &image->size))
++         return wsi_errorf(dev, VK_ERROR_INVALID_EXTERNAL_HANDLE,
++                          "video buffer of %ux%u, stride %u is not laid out for the GPU",
++                          d->width, d->height, d->stride);
++      for (unsigned p = 0; p < 3; p++) {
++         const struct mali_image_layout_info info = {
++            .format = PIPE_FORMAT_R8_UNORM,
++            .modifier = DRM_FORMAT_MOD_LINEAR,
++            .width = DIV_ROUND_UP(d->width, p ? 2 : 1),
++            .height = DIV_ROUND_UP(d->height, p ? 2 : 1),
++            .depth = 1, .samples = 1, .levels = 1, .layers = 1,
++            .explicit_row_stride = stride[p],
++         };
++         if (!mali_image_plane_layout_init(&info, offset[p], &image->planes[p].layout))
++            return wsi_errorf(dev, VK_ERROR_INVALID_EXTERNAL_HANDLE,
++                             "no layout for plane %u of a video buffer", p);
++      }
++      image->vk.tiling = VK_IMAGE_TILING_LINEAR;
++      image->vk.drm_format_mod = DRM_FORMAT_MOD_LINEAR;
++      return VK_SUCCESS;
++   }
+    if (image->plane_count != 1 || vi->image_type != VK_IMAGE_TYPE_2D || vi->mip_levels != 1 ||
+        vi->samples != 1 || vi->extent.width != d->width || vi->extent.height != d->height ||
+        vi->array_layers != d->layers)
+diff --git a/src/vk/mali_wsi.h b/src/vk/mali_wsi.h
+index 5322da5..f79ef01 100644
+--- a/src/vk/mali_wsi.h
++++ b/src/vk/mali_wsi.h
+@@ -41,6 +41,8 @@ struct mali_queue;
+ #define MALI_AHB_FORMAT_R16G16B16A16_FLOAT 0x16
+ #define MALI_AHB_FORMAT_BLOB               0x21
+ #define MALI_AHB_FORMAT_R10G10B10A2_UNORM  0x2b
++#define MALI_AHB_FORMAT_YCBCR_420_888      0x23
++#define MALI_AHB_FORMAT_YV12               0x32315659
+ #define MALI_AHB_FORMAT_R8_UNORM           0x38
+ #define MALI_AHB_FORMAT_R16_UINT           0x39
+ #define MALI_AHB_FORMAT_R16G16_UINT        0x3a
+@@ -97,6 +99,12 @@ struct mali_ahb_layout {
+    bool afbc;
+    uint64_t size;
+ };
++/* Where gralloc.o20n puts a video picture's planes: Y, then Cr, then Cb,
++ * the colour rows half as long, aligned to 16 (the YV12 rule). Bytes, in the
++ * order of MALI_YUV_FORMAT (Y, Cb, Cr). False if the GPU can't read it so. */
++bool mali_ahb_yuv_planes(const struct mali_ahb_desc *d, int *fd, uint64_t offset[3],
++                         uint32_t stride[3], uint64_t *size);
++
+ void mali_ahb_handle_layout(const struct mali_ahb_desc *d, uint64_t wanted,
+                             struct mali_ahb_layout *out);
+ 
+-- 
+2.43.0
+
