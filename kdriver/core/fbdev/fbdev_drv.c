@@ -69,6 +69,7 @@
 #include "fbdev_hw.h"
 #include "fbdev_hal.h"
 #include "fbdev_screenbuf.h"
+#include "fbdev_panel.h"
 #include "hma_alloc.h"
 #include "os_util.h"
 
@@ -2450,6 +2451,8 @@ int FBDEV_SyncWithVsync(void)
 	{
 		FBDEV_VSYNC_DEBUG("<isr> real vsync (%d)\n", g_fbdev_vsync_counter);
 	}
+
+	FBDEV_PanelPicture();
 
 	//FBDEV_DEBUG("vsync_counter=%8d (%d)\n", g_fbdev_vsync_counter, g_fbdev_vsync_counter % g_fbdev_vsync_cnt_on_flip);
 

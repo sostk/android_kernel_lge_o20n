@@ -31,6 +31,7 @@ kdrv_fbdev-objs		+= fbdev_proc.o
 kdrv_fbdev-objs     += fbdev_module.o
 kdrv_fbdev-objs     += fbdev_fbc_tool.o
 kdrv_fbdev-objs     += fbdev_screenbuf.o
+kdrv_fbdev-objs     += fbdev_panel.o
 
 ifeq ($(INCLUDE_M17_CHIP_KDRV), YES)
 kdrv_fbdev-objs     += ../../chip/m17/fbdev/fbdev_drv_m17.o
