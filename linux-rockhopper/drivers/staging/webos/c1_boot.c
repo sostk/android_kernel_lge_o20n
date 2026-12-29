@@ -360,6 +360,7 @@ static int disk_thread(void *unused)
 {
 	struct sched_param first = { .sched_priority = 1 };
 	unsigned long next = jiffies;
+	bool late = false;
 	u32 len, at;
 
 	sched_setscheduler(current, SCHED_FIFO, &first);
@@ -390,7 +391,12 @@ static int disk_thread(void *unused)
 				disk_page(disk_at(at));	/* the empty one */
 			disk_done = len;
 		}
-		msleep(20);
+		/* the start is over: Android's reads come first now, and the drive gets the messages of 2 seconds in one go */
+		if (!late && time_after(jiffies, (unsigned long)INITIAL_JIFFIES + 90 * HZ)) {
+			late = true;
+			set_task_ioprio(current, IOPRIO_PRIO_VALUE(IOPRIO_CLASS_BE, 4));
+		}
+		msleep(late ? 2000 : 20);
 	}
 	return 0;
 }
