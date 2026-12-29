@@ -223,7 +223,8 @@ static struct _SeInfo_tag {
 
 static int b_restored = 0;
 
-static int b_invoked_init_cmd = 0;
+/* webOS did it before kexec, and the secure world still runs. A second time never ends. */
+static int b_invoked_init_cmd = 1;
 
 /*========================================================================================
     Implementation Group : Stand Alone
@@ -410,6 +411,9 @@ static void _TzCmd(void)
 
 static int _RunTzCmd(void)
 {
+	const unsigned long end = jiffies + 10 * HZ;
+	const u32 command = _gSeInfo.tzArgs[0];
+
 	do {
 		_TzCmd();
 		if ((TZ_RETURN_T)_gSeInfo.tzArgs[0]==TZ_TIMER_SCHED) {
@@ -427,6 +431,11 @@ static int _RunTzCmd(void)
 #else	// for performance
 			yield();
 #endif
+			if (time_after(jiffies, end)) {
+				printk(KERN_ERR "se: no answer in 10 seconds, command 0x%x given up\n", command);
+				_gSeInfo.tzArgs[0] = TZ_FAIL;
+				return -1;
+			}
 		}
 	} while ((TZ_RETURN_T)_gSeInfo.tzArgs[0]==TZ_TIMER_SCHED);
 
