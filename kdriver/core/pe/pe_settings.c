@@ -5,7 +5,11 @@
  * The same four values that webOS sets with V4L2_CID_EXT_VPQ_PICTURE_CTRL. They change the video window only, not the
  * menus and not the panel. -1: nobody has set it, the chip still has its own value. "neutral" lists the values that
  * change nothing.
+ *
+ * "resets" counts how often the driver went back to its own sharpness and noise values. It does that by itself when another
+ * kind of picture comes in; hwcomposer then sends LG's tables again.
  */
+#include <linux/atomic.h>
 #include <linux/kernel.h>
 #include <linux/moduleparam.h>
 #include <linux/mutex.h>
@@ -77,3 +81,18 @@ module_param_cb(hue, &picture_ops, &picture[HUE], 0644);
 
 static char* neutral = "512 512 128 128";
 module_param(neutral, charp, 0444);
+
+static atomic_t resets = ATOMIC_INIT(0);
+
+void pe_settings_count_reset(void)
+{
+	atomic_inc(&resets);
+}
+
+static int resets_get(char* text, const struct kernel_param* kp)
+{
+	return scnprintf(text, PAGE_SIZE, "%d", atomic_read(&resets));
+}
+
+static const struct kernel_param_ops resets_ops = { .get = resets_get };
+module_param_cb(resets, &resets_ops, NULL, 0444);

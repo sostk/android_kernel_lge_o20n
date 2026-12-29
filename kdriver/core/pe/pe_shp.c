@@ -810,6 +810,7 @@ int PE_SHP_GetFunction(unsigned int *data, unsigned int functype, unsigned int d
  * @see
  * @author
  */
+extern void pe_settings_count_reset(void);	/* pe_settings.c */
 int PE_SHP_SetDefaultSettings(LX_PE_DEFAULT_SETTINGS_T *pstParams)
 {
 	int ret = RET_OK;
@@ -818,6 +819,8 @@ int PE_SHP_SetDefaultSettings(LX_PE_DEFAULT_SETTINGS_T *pstParams)
 		if(_g_pe_shp_cb_fn.set_default)
 		{
 			ret = _g_pe_shp_cb_fn.set_default(pstParams);
+			/* noise reduction comes before this, so both are done */
+			pe_settings_count_reset();
 			PE_CHECK_CODE(ret, break, "set_default() error.\n");
 		}
 	}while (0);
