@@ -31,6 +31,7 @@
 	File Inclusions
 ----------------------------------------------------------------------------------------*/
 #include <linux/module.h>
+#include <linux/compat.h>
 #include <linux/kernel.h>
 #include <linux/sched.h>
 #include <linux/wait.h>
@@ -1270,7 +1271,8 @@ static int vsc_get_ext_ctrl(struct v4l2_ext_control *ctrl, UINT8 win)
 			{
 				DE_ERROR("copy from user error ");
 			}
-			arg_buf.p_data = (unsigned char *)(uintptr_t)arg_buf.compat_data;
+			if (is_compat_task())
+				arg_buf.p_data = (unsigned char *)(uintptr_t)arg_buf.compat_data;
 
 			if(copy_to_user((void __user *)ctrl->string, \
 				&arg_buf,\

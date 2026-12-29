@@ -31,6 +31,7 @@
 	File Inclusions
 ----------------------------------------------------------------------------------------*/
 #include <linux/module.h>
+#include <linux/compat.h>
 #include <linux/kernel.h>
 #include <linux/sched.h>
 #include <linux/wait.h>
@@ -1406,6 +1407,8 @@ int vpq_v4l2_compat_ext_ctrl_dolby(struct v4l2_ext_control *ctrl)
 	}
 	#if LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 36)
 	#ifdef CONFIG_COMPAT
+	if (!is_compat_task())
+		return ret;	/* a 64 bit program: the address is whole already */
 	switch (ctrl->id) {
 		case V4L2_CID_EXT_DOLBY_CFG_PATH:
 		case V4L2_CID_EXT_DOLBY_PICTURE_MODE:

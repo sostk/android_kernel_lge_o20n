@@ -43,6 +43,7 @@
 #include <linux/io.h>
 #include <linux/platform_device.h>
 #include <linux/version.h>
+#include <linux/compat.h>
 
 #include <media/v4l2-ctrls.h>
 #include <media/v4l2-device.h>
@@ -650,7 +651,9 @@ static int vpq_set_ext_ctrl(struct v4l2_ext_control *ctrl)
 		return -EINVAL;
 	}
 
-	v4l2_vpq_compat_vidioc_ext_ctrls(ctrl);
+	/* only a 32 bit program (webOS) has short addresses: this would cut those of a 64 bit one */
+	if (is_compat_task())
+		v4l2_vpq_compat_vidioc_ext_ctrls(ctrl);
 
 	switch (ctrl->id) {
 		case V4L2_CID_EXT_VPQ_SUPER_RESOLUTION:
@@ -763,7 +766,9 @@ static int vpq_get_ext_ctrl(struct v4l2_ext_control *ctrl)
 		return -EINVAL;
 	}
 
-	v4l2_vpq_compat_vidioc_ext_ctrls(ctrl);
+	/* only a 32 bit program (webOS) has short addresses: this would cut those of a 64 bit one */
+	if (is_compat_task())
+		v4l2_vpq_compat_vidioc_ext_ctrls(ctrl);
 
 	switch (ctrl->id) {
 		case V4L2_CID_EXT_VPQ_SUPER_RESOLUTION:
