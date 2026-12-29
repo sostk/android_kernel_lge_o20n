@@ -2545,7 +2545,6 @@ void V4l2_gps_thread(struct work_struct *gps_work)
 			/* Update the time stamp */
 			//do_gettimeofday(&(buff->vb.timestamp));
 			GET_SYSCLOCK_FRM_PTS(gps_instance.pts,buff->vb.timestamp.tv_sec,buff->vb.timestamp.tv_usec)
-			vb2_buffer_done(&buff->vb.vb2_buf,VB2_BUF_STATE_DONE);
 
 			if(pvt->cur_width !=  gps_instance.ret_w || pvt->cur_height != gps_instance.ret_h) {
 				if( pvt->cur_width != 0 && pvt->cur_height != 0 )
@@ -2565,7 +2564,8 @@ void V4l2_gps_thread(struct work_struct *gps_work)
 			pvt->cur_width  = gps_instance.ret_w;
 			pvt->cur_height = gps_instance.ret_h;
 			if(size_noti_flag) {
-				vb2_buffer_done(&buff->vb.vb2_buf,VB2_BUF_STATE_ERROR);
+				/* the picture itself is good. Hand it back once: LG did it twice, a warning for every picture */
+				vb2_buffer_done(&buff->vb.vb2_buf,VB2_BUF_STATE_DONE);
 				gps_capture_notification(dev, instId, buffIdx);
 				DE_NOTI("id[%d] resolution changed %dx%d pts[%x]", \
 					instId,gps_instance.ret_w, gps_instance.ret_h, gps_instance.pts);
