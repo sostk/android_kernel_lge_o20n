@@ -1580,6 +1580,7 @@ void HDMI21_HAL_Rx_Get_UpdateDscCvtemPpsData(volatile HDMI21_HAL_RX_DEVICE_DATA 
 
 /* Used in both hdmi21_hal_engine.c / V4L2 method layer */
 int HDMI21_HAL_Rx_Set_Initialize(LX_HDMI20_INIT_T *pData, int size, int isInternalCall);
+void HDMI21_HAL_Rx_Set_HDCP23EngineReset(void);	/* Before the HDCP 2.x engine is opened */
 int HDMI21_HAL_Rx_Get_Check5VLevelInfo(int port, int *pValue, int isReal);	/* Could be called after HDMI21_Open*/
 int HDMI21_HAL_Rx_Get_StableTimingInfo(UINT8 port, LX_HDMI_TIMING_INFO_T *pData, int size, int isInternalCall);
 int HDMI21_HAL_Rx_Set_EDID(UINT8 port, UINT8 *pData, int size, int isInternalCall);

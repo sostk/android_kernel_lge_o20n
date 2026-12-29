@@ -5574,6 +5574,24 @@ int HDMI21_HAL_Rx_DBG_Tool(int type, UINT8 port, int data)
 	return RET_OK;
 }
 
+/* The HDCP 2.x engine keeps the memory address of its program until it is reset. When this kernel was started from webOS (kexec),
+ * the engine still runs webOS's program and refuses ours. Same bit as debug commands 66668 and 66669 above. */
+void HDMI21_HAL_Rx_Set_HDCP23EngineReset(void)
+{
+	UINT32 __d;
+
+	if(lx_chip_rev() < LX_CHIP_REV(O20, A0) || lx_chip_rev() >= LX_CHIP_REV(E60, A0)) return;
+
+	HDMI21_REG_RD(0xC9306008, __d);
+	__d |= 0x10000;
+	HDMI21_REG_WR(0xC9306008, __d);
+	msleep(2);
+	__d &= (~0x10000);
+	HDMI21_REG_WR(0xC9306008, __d);
+	msleep(2);
+	printk("HDCP2.3 engine was reset\n");
+}
+
 int	HDMI21_HAL_Rx_Get_OperationStatus(UINT8 port, LX_HDMI20_OP_STATUS_T *pData)
 {
 	volatile HDMI21_HAL_RX_DEVICE_DATA *_p;

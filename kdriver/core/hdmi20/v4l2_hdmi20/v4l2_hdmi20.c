@@ -1961,6 +1961,7 @@ static int v4l2_hdmi20_process_ctrl(struct v4l2_ext_control *ctrl, int isGet, vo
 				}
 				else if(userdata.version == V4L2_EXT_HDMI_HDCP_VERSION_22){
 					if ( lx_chip_rev( ) >= LX_CHIP_REV( O20, A0) ){
+						HDMI21_HAL_Rx_Set_HDCP23EngineReset();
 
 						if(lx_chip_rev( ) >= LX_CHIP_REV( E60, A0) ){
 							ret  = HDMI21_HDCP23_Module_Set_Open(pData ,size, 2, gEsm_Dma_codebase, pEsm_codeVirtAddr, gEsm_Dma_database, pEsm_dataVirtAddr);
