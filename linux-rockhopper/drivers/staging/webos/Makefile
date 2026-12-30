@@ -11,4 +11,5 @@ obj-$(CONFIG_MRI_HELPER)	+= mri_helper.o
 obj-$(CONFIG_BLOCK_DUMP_MSG)	+= block_dump_msg.o
 
 obj-y				+= c1_boot.o
+obj-y				+= c1_spare.o
 obj-y				+= logger/

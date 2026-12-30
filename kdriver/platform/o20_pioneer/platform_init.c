@@ -33,6 +33,7 @@
 /*----------------------------------------------------------------------------------------
 	File Inclusions
 ----------------------------------------------------------------------------------------*/
+#include <linux/c1_spare.h>
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/fs.h>
@@ -619,6 +620,7 @@ static void BASE_PLT_Setup_4_0_GB_ADV(void)
 static void BASE_PLT_DoPostMemoryLayout(void)
 {
 	int i;
+	unsigned long c1_spare;
 	int ret;
 
 	/* setup stuff0 memory for memory guard */
@@ -631,6 +633,11 @@ static void BASE_PLT_DoPostMemoryLayout(void)
 
 	gMemCfgFreeMem1.size = static_rgn_sys1_start.base - gMemCfgFreeMem1.base;
 	MEM_DESC_SIZE(FREE1) = gMemCfgFreeMem1.size;
+
+	/* c1_spare=ram or test: the first part of the area for copy protected films is not LG's any more */
+	c1_spare = c1_spare_taken(MEM_DESC_BASE(VDEC_DPB0), MEM_DESC_SIZE(VDEC_DPB0));
+	MEM_DESC_BASE(VDEC_DPB0) += c1_spare;
+	MEM_DESC_SIZE(VDEC_DPB0) -= c1_spare;
 
 	/* if memory region is set to NO_CMA, get device region from kernel to device driver with help of HMA */
 	printk("++ CMA registeration ++\n");
