@@ -9,6 +9,7 @@
  */
 #include <linux/delay.h>
 #include <linux/err.h>
+#include <linux/fs.h>
 #include <linux/input.h>
 #include <linux/jiffies.h>
 #include <linux/kernel.h>
@@ -24,6 +25,8 @@
 #define HOLD_MS		400	/* let go of a button when neither repeat nor release came */
 #define LATE_MS		500	/* say so when the micom had to wait longer than this. After about 10 s it switches the TV off */
 #define ERROR_MAX	5	/* messages about failed questions */
+#define FORCE_MS	8000	/* power button held this long: Android hangs, let the micom reset the TV */
+#define CMD_CANCEL_OFF	0x52	/* CP_WRITE_POWER_OFF_CANCEL */
 
 static bool ucom_poll = true;
 module_param(ucom_poll, bool, 0644);
@@ -37,7 +40,16 @@ static bool ucom_off;
 module_param(ucom_off, bool, 0644);
 MODULE_PARM_DESC(ucom_off, "tell the micom to switch the TV off at power off");
 
+/*
+ * The power button also starts a countdown of about 10 s in the micom, at its end the TV has no power any more. micomservice
+ * sends 0x52, without data, when the button shouldn't switch the TV off. Android only goes to sleep with it, so do the same.
+ */
+static bool ucom_keep_on = true;
+module_param(ucom_keep_on, bool, 0644);
+MODULE_PARM_DESC(ucom_keep_on, "the power button is only a button, the micom must not switch the TV off with it");
+
 static int (*poll_read)(u8 *answer);
+static int (*poll_write)(u8 cmd, u8 *data, int size);
 static int (*off_write)(u8 cmd, u8 *data, int size);
 static bool asleep;		/* no questions around the sleep */
 static struct input_dev *poll_input;
@@ -91,8 +103,21 @@ static void send_key(unsigned int key, int down)
 	input_sync(poll_input);
 }
 
+/* the micom counts from the press on, so tell it with everything that comes from the button */
+static void power_button(bool new_press)
+{
+	int ret;
+
+	if (!ucom_keep_on)
+		return;
+	ret = poll_write(CMD_CANCEL_OFF, NULL, 0);
+	if (new_press || ret < 0)
+		pr_info("ucom: power button, told the micom to stay on: %d\n", ret);
+}
+
 static int poll_thread(void *unused)
 {
+	unsigned long power_since = jiffies;
 	unsigned int held = 0, errors = 0, key, late = LATE_MS, waited;
 	unsigned long last = jiffies, answered = jiffies;
 	struct sched_param first = { .sched_priority = 1 };
@@ -121,6 +146,14 @@ static int poll_thread(void *unused)
 			answered = jiffies;
 		}
 		key = keymap[a[1]];
+		if (key == KEY_POWER && (a[0] == REMOTE_PRESS || a[0] == REMOTE_REPEAT || a[0] == LOCAL_PRESS || a[0] == LOCAL_REPEAT ||
+					 a[0] == REMOTE_CLICK || a[0] == LOCAL_CLICK || a[0] == REMOTE_RELEASE || a[0] == LOCAL_RELEASE)) {
+			bool click = a[0] == REMOTE_CLICK || a[0] == LOCAL_CLICK;
+
+			if (held != KEY_POWER)
+				power_since = jiffies;
+			power_button(click || held != KEY_POWER);
+		}
 		switch (a[0]) {
 		case REMOTE_PRESS:
 		case LOCAL_PRESS:
@@ -156,6 +189,13 @@ static int poll_thread(void *unused)
 				send_key(held, 0);
 				held = 0;
 			}
+		}
+		if (ucom_keep_on && held == KEY_POWER && time_after(jiffies, power_since + msecs_to_jiffies(FORCE_MS))) {
+			pr_emerg("ucom: power button held, no more answers for the micom, it resets the TV\n");
+			ucom_poll = false;
+			emergency_sync();
+			send_key(held, 0);
+			held = 0;
 		}
 		msleep(POLL_MS);
 	}
@@ -204,14 +244,15 @@ bool o20_ucom_poll_can_off(void)
 	return ucom_off;
 }
 
-int o20_ucom_poll_start(int (*read)(u8 *answer), int (*write)(u8 cmd, u8 *data, int size))
+int o20_ucom_poll_start(int (*read)(u8 *answer), int (*write)(u8 cmd, u8 *data, int size), int (*last_write)(u8 cmd, u8 *data, int size))
 {
 	int i, ret;
 
 	if (poll_task)
 		return 0;
 	poll_read = read;
-	off_write = write;
+	poll_write = write;
+	off_write = last_write;
 	poll_input = input_allocate_device();
 	if (!poll_input)
 		return -ENOMEM;
