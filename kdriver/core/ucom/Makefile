@@ -35,6 +35,7 @@ ifeq ($(INCLUDE_O20_CHIP_KDRV), YES)
 kdrv_ucom-objs            += ../../chip/o20/ucom/ucom_o20_main.o
 kdrv_ucom-objs            += ../../chip/o20/ucom/ucom_o20_poll.o
 kdrv_ucom-objs            += ../../chip/o20/ucom/ucom_o20_standby.o
+kdrv_ucom-objs            += ../../chip/o20/ucom/ucom_o20_panel.o
 kdrv_ucom-objs            += ../../chip/o20/ucom/ucom_o20_proc.o
 kdrv_ucom-objs            += ../../chip/o20/ucom/ucom_o20_func.o
 endif

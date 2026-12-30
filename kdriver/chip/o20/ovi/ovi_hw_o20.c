@@ -1255,6 +1255,16 @@ int OVI_HW_O20_Initialize(void)
 		_OVI_O20_RegParamRead(ovi_o20a0_disp_preEmp_swiLvl, 
 											OVI_HW_O20_ARRAY_SIZE(ovi_o20a0_disp_preEmp_swiLvl), 0);
 
+		/*
+		 * After a sleep the signal to the panel is set up from dispOption. webOS fills that in, Android doesn't, and all 0 is
+		 * a wrong signal (60 Hz LVDS). The fields that count there come from the TV's hwopt anyway, so do it here.
+		 */
+		{
+			LX_OVI_DISPLAY_INFO_T own = { 0 };
+
+			OVI_HW_O20_SetDisplayOption(&own);
+		}
+
 		_gOviHwO20Info.dispOutputMode = LX_OVI_DISP_OUTPUT_MODE_MAX;
 
 		_gOviHwO20Info.tscicWritingFlag = FALSE;

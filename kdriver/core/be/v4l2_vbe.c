@@ -199,6 +199,7 @@ static int v4l2_vbe_suspend(struct device *dev);
 static int v4l2_vbe_fh_open(struct file *flie);
 static int v4l2_vbe_fh_release(struct file *flie);
 static int v4l2_vbe_vidioc_s_ctrl(struct file *file, void *__fh, struct v4l2_control *ctrl);
+extern int o20_panel_black(bool black);	/* chip/o20/ucom */
 static int v4l2_vbe_vidioc_g_ctrl(struct file *file, void *__fh, struct v4l2_control *ctrl);
 static int v4l2_vbe_compat_vidioc_ext_ctrls(struct v4l2_ext_control *ctrl);
 static int vbe_set_ctrl(struct v4l2_ext_control *ctrl);
@@ -370,6 +371,27 @@ static int v4l2_vbe_fh_release(struct file *flie)
 	return ret;
 }
 
+/* black instead of the picture, see o20_panel_black() */
+int vbe_set_black(bool black)
+{
+	LX_OVI_TCON_PATTERN_GEN_T stTPGParams;
+	int ret;
+
+	ret = OVI_HAL_SetLvdsBlack(black ? TRUE : FALSE);
+	if (ret)
+	{
+		BE_ERROR("OVI_HAL_SetLvdsBlack error(%d)\n",ret);
+		return ret;
+	}
+
+	stTPGParams.bUseInternalSync = FALSE;
+	stTPGParams.eMode = black ? LX_OVI_TCON_TPG_BLACK : LX_OVI_TCON_TPG_OFF;
+	ret = OVI_HAL_SetPatternGenerator(&stTPGParams);
+	if (ret)
+		BE_ERROR("OVI_HAL_SetPatternGenerator error(%d)\n",ret);
+	return ret;
+}
+
 static int v4l2_vbe_vidioc_s_ctrl(struct file *file, void *__fh, struct v4l2_control *ctrl)
 {
 	int ret=0;
@@ -393,36 +415,8 @@ static int v4l2_vbe_vidioc_s_ctrl(struct file *file, void *__fh, struct v4l2_con
 		}break;
 		case V4L2_CID_EXT_VBE_MUTE:
 		{
-			BOOLEAN param;
-			LX_OVI_TCON_PATTERN_GEN_T stTPGParams;
-
-			stTPGParams.bUseInternalSync = FALSE;	
-			param = (ctrl->value ? TRUE : FALSE);
-
-			ret = OVI_HAL_SetLvdsBlack(param);
-			if (ret)
-			{
-				BE_ERROR("OVI_HAL_SetLvdsBlack error(%d)\n",ret);
-				break;
-			}
-
-			if(param)
-			{
-				stTPGParams.eMode = LX_OVI_TCON_TPG_BLACK;
-				ret = OVI_HAL_SetPatternGenerator(&stTPGParams);
-			}
-			else
-			{
-				stTPGParams.eMode = LX_OVI_TCON_TPG_OFF;
-				ret = OVI_HAL_SetPatternGenerator(&stTPGParams);
-			}
-
-			if (ret)
-			{
-				BE_ERROR("OVI_HAL_SetPatternGenerator error(%d)\n",ret);
-				break;
-			}
-
+			/* not before the panel is ready after a sleep */
+			ret = o20_panel_black(!!ctrl->value);
 		}break;
 		case V4L2_CID_EXT_VBE_MPLUS_BOEBYPASS:
 		{

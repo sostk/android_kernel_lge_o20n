@@ -16,6 +16,11 @@ struct o20_ucom_sleep_ops {
 	int (*read)(u8 cmd, u8 *data, int size);
 	int (*write)(u8 cmd, u8 *data, int size);
 };
+/* ucom_o20_panel.c, 0 when it worked */
+int o20_panel_off(const struct o20_ucom_sleep_ops *ops);
+int o20_panel_on(const struct o20_ucom_sleep_ops *ops);
+int o20_panel_black(bool black);
+
 void o20_ucom_standby_register(const struct o20_ucom_sleep_ops *ops);
 void o20_ucom_poll_user(void);				/* a program asked by itself */
 
